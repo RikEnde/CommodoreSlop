@@ -1,4 +1,3 @@
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
@@ -35,7 +34,10 @@ const val USAGE = """Usage: c64slop [options]
                       a window (with --disassemble), the run ends there instead and
                       the registers are printed before the listing
   --tape FILE         Put a TAP cassette image in the datasette
-  --disk FILE         Put a D64 disk image in the 1541, drive 8
+  --disk FILE         Put a D64 disk image in the 1541, drive 8; a BASIC (.bas) or
+                      assembler (.asm) source is built onto a disk first
+  --run FILE          Put FILE in the drive as --disk does, then load and run its
+                      program: a source's, or a D64's first
   --no-drive          Leave out the 1541, even if dos1541.rom is there
   --prg FILE          Load a PRG program after boot, and RUN it if it is BASIC
   --type TEXT         Type TEXT after boot; \n starts a new line
@@ -61,6 +63,8 @@ data class Options(
     val sound: Boolean = true,
     val tape: File? = null,
     val disk: File? = null,
+    /** A disk or source to load and run, as `--disk` with the command typed. */
+    val run: File? = null,
     val drive: Boolean = true,
     val program: File? = null,
     val typeText: String? = null,
@@ -92,6 +96,7 @@ data class Options(
                     "--no-sound" -> options.copy(sound = false)
                     "--tape" -> options.copy(tape = File(value()))
                     "--disk" -> options.copy(disk = File(value()))
+                    "--run" -> options.copy(run = File(value()))
                     "--no-drive" -> options.copy(drive = false)
                     "--prg" -> options.copy(program = File(value()))
                     "--type" -> options.copy(typeText = value().replace("\\n", "\n"))
@@ -104,6 +109,9 @@ data class Options(
                     else -> throw IllegalArgumentException("Unknown option: $arg")
                 }
                 i++
+            }
+            if (options.run != null && (options.disk != null || options.typeText != null || options.program != null)) {
+                throw IllegalArgumentException("--run puts in its own disk and types its own command: no --disk, --type or --prg with it")
             }
             if (options.origin != null && options.disassemble == null) {
                 throw IllegalArgumentException("--origin only goes with --disassemble")
@@ -247,8 +255,10 @@ fun runHeadless(roms: Roms, options: Options): HeadlessRun {
         machine.datasette.tape = TapeFile.load(it)
         machine.datasette.playDown = true
     }
-    options.disk?.let { machine.drive?.disk = DiskFile.load(it) }
+    val floppy = (options.run ?: options.disk)?.let { Floppy.open(it) }
+    floppy?.let { machine.drive?.disk = it.disk }
     val typist = Typist()
+    if (options.run != null) typist.enqueueCommands(floppy!!.runCommand, delayFrames = BOOT_FRAMES)
     options.program?.let { programFile ->
         val program = ProgramFile.load(programFile)
         typist.enqueueAction(BOOT_FRAMES) { it.load(program) }
@@ -310,16 +320,16 @@ fun main(args: Array<String>) {
         }
         exitProcess(1)
     }
-    if (roms.dos == null && options.disk != null) {
+    if (roms.dos == null && (options.disk != null || options.run != null)) {
         val where = options.romDirectory?.let { "put dos1541.rom in ${it.path}" } ?: "this build has no dos1541.rom"
-        System.err.println("--disk needs the 1541: $where, and don't pass --no-drive.")
+        System.err.println("${if (options.run != null) "--run" else "--disk"} needs the 1541: $where, and don't pass --no-drive.")
         exitProcess(2)
     }
     if (options.screenshot != null || options.disassemble != null) {
         val run = try {
             runHeadless(roms, options)
         } catch (e: IOException) {
-            System.err.println("Couldn't load a tape, disk or program: ${e.message}")
+            System.err.println("Couldn't load a tape, disk or program:\n${e.message}")
             exitProcess(1)
         }
         val machine = run.machine

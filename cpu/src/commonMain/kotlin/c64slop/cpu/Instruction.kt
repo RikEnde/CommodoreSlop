@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Elkslop contributors
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
 package c64slop.cpu
 
-internal enum class AddressingMode {
+/** How an instruction finds its operand, as in `LDA #$41` (immediate) or `LDA ($70),Y` (indirect indexed). */
+enum class AddressingMode {
     IMPLIED, ACCUMULATOR, IMMEDIATE,
     ZERO_PAGE, ZERO_PAGE_X, ZERO_PAGE_Y,
     ABSOLUTE, ABSOLUTE_X, ABSOLUTE_Y,

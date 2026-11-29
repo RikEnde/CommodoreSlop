@@ -4,7 +4,8 @@ An emulator of the PAL Commodore 64, in Kotlin Multiplatform. It is built the
 same way as its siblings [Beebslop](https://github.com/RikEnde/Beebslop), a BBC
 Micro emulator, and [Elkslop](https://github.com/RikEnde/elkslop), an Acorn
 Electron emulator: a platform-free emulation core, a Swing desktop front end,
-and headless tests that run the real ROMs.
+headless tests that run the real ROMs, and a devkit to write programs for it
+on the host.
 
 ## Run it
 
@@ -15,6 +16,7 @@ and headless tests that run the real ROMs.
 ./run.sh --prg game.prg                              # load and run a program
 ./run.sh --disk disks/trex64.d64 --type 'LOAD"*",8\n' # load from disk
 ./run.sh --tape tapes/trex64.tap --type 'LOAD\n'     # load from tape
+./run.sh --run programs/hello.bas                    # build, load and run a source
 ./run.sh --help
 ```
 
@@ -34,7 +36,8 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--frames N` | 50ths of a second to run before the screenshot or listing (default: 200); a load from disk needs about 4000 |
 | `--break ADDR` | Stop at hex ADDR and open the debugger; repeat for more. Without a window (with `--disassemble`), the run ends there instead and the registers are printed before the listing |
 | `--tape FILE` | Put a TAP cassette image in the datasette |
-| `--disk FILE` | Put a D64 disk image in the 1541, drive 8 |
+| `--disk FILE` | Put a D64 disk image in the 1541, drive 8; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a disk first |
+| `--run FILE` | Put FILE in the drive as `--disk` does, then load and run its program: a source's, or a D64's first |
 | `--no-drive` | Leave out the 1541, even if `dos1541.rom` is there |
 | `--prg FILE` | Load a PRG program after boot, and `RUN` it if it is BASIC |
 | `--type TEXT` | Type TEXT after boot; `\n` starts a new line |
@@ -154,6 +157,34 @@ arrows as the C64's cursor keys, for editing BASIC, choose **Joystick > None**
 loads at `$0801`, which includes most games with a BASIC `SYS` line). For
 machine code loaded elsewhere it tells you the address to `SYS`.
 
+### Writing programs
+
+Write BASIC V2 in a `.bas` file or 6502 assembler in a `.asm` file, and run it
+on the emulated C64 in one step:
+
+```sh
+./run.sh --run programs/hello.bas
+./run.sh --run programs/greeting.asm
+```
+
+`--run` builds the source onto a disk, puts it in the 1541 and types the
+commands that load and run it: `LOAD"HELLO",8` then `RUN` for BASIC, or
+`LOAD"GREETING",8,1` then `SYS49152` for machine code. The second line waits
+for `READY.`, since the KERNAL doesn't read the keyboard while it loads. Insert
+Disk and `--disk` take sources too. Mistakes are reported with the file and
+line, as in `programs/greeting.asm:14: No such label or constant: mesage`.
+
+To make D64 disks to keep, or to load on another emulator or a real 1541,
+build them with the `devkit` command:
+
+```sh
+./gradlew :devkit:buildPrograms        # programs/NAME.bas or .asm -> programs/build/NAME.d64
+```
+
+[`programs/README.md`](programs/README.md) describes the BASIC and assembler
+sources, and the devkit's own command line, which puts several programs on one
+disk, such as a BASIC loader and the code it loads.
+
 ### Disks
 
 With `dos1541.rom` (built in, or in the `--roms` directory), a Commodore 1541
@@ -232,7 +263,9 @@ The emulation core lives in `commonMain` source sets and depends only on the
 common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux and
 Windows targets. Loading ROM files lives in `jvmTest`. Only the JVM tests have
 been run so far. The `desktop` front end and the `debugger` window are JVM-only,
-because they use Swing.
+because they use Swing. The `devkit` is a host tool: its tokeniser, assembler
+and disk writer are common Kotlin, but it declares only a JVM target, where its
+command line reads and writes files.
 
 ## Build and test
 
@@ -240,7 +273,7 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :devkit:jvmTest :desktop:jvmTest
 ```
 
 Tests use checked-in fixtures and ROMs; they download nothing.
@@ -263,6 +296,8 @@ Besides the CPU itself (`Cpu6502.kt`), the module has:
 - `Disassembler.kt`: a listing of any range of memory, read through a
   side-effect-free `peek`, with undocumented opcodes marked and optional names
   for addresses; `before` finds the instructions that lead up to an address.
+- `Opcodes.kt`: the documented opcodes by mnemonic and addressing mode, for an
+  assembler, from the same table the CPU and the disassembler use.
 - `Debugger.kt`: breakpoints, step into, over and out, and run to an address.
   It never runs the CPU: the machine's loop asks `shouldStop(cpu)` before each
   step and calls `stepped(cpu)` after, so timing and interrupt lines stay the
@@ -287,7 +322,7 @@ The production code is in `c64/src/commonMain/kotlin/c64slop/c64`.
 | `Sid6581.kt` | The 6581 SID: three voices, ADSR envelopes, the filter, and resampling for the host |
 | `KeyboardMatrix.kt` | The 8 x 8 keyboard matrix, SHIFT LOCK, RESTORE and the joysticks |
 | `KeyboardText.kt` | Which key and SHIFT type each character |
-| `Typist.kt` | Presses keys frame by frame, for pasted text and menu chords |
+| `Typist.kt` | Presses keys frame by frame, for pasted text, menu chords, and commands that wait for `READY.` |
 | `Tape.kt` | A cassette as TAP pulses, and the 1530 datasette |
 | `Program.kt` | PRG files, and loading one into memory |
 | `SerialBus.kt` | The IEC serial bus: ATN, CLK and DATA, wired-AND between the C64 and its devices |
@@ -342,7 +377,8 @@ stopped with RUN/STOP + RESTORE, TAP and PRG files, screenshots and options. It
 loads T-Rex 64 from its D64 with `LOAD "*",8`, comparing every byte with the
 file on the disk, and runs it; and a `SAVE` reaches the D64 file once the
 drive's motor stops. A headless run with `--break` stops in the KERNAL's IRQ
-handler, with `lastStep` saying an IRQ took it there. `C64LabelsTest` checks
+handler, with `lastStep` saying an IRQ took it there. Programs built from
+source by the devkit load from the 1541 and run. `C64LabelsTest` checks
 every name in the jump table against the KERNAL ROM.
 
 ## Debugger module
@@ -370,6 +406,40 @@ session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so held keys, typing and
 RESTORE aren't repeated. The module's tests drive a session with a bare
 `Cpu6502` on RAM and a fake command queue.
+
+## Devkit module
+
+`devkit/src/commonMain/kotlin/c64slop/devkit` builds programs for the C64 on
+the host. It is Elkslop's devkit, with the C64's BASIC, assembler syntax and
+disk format in place of the Electron's. It depends on `cpu`, for the opcode
+table, and nothing else.
+
+- `BasicTokeniser.kt`, `BasicKeywords.kt`: turn BASIC source into the
+  tokenised program BASIC V2 keeps from `$0801`, with each line's link to the
+  next. The tokeniser follows BASIC's own (CRUNCH, at `$A579`) rule for rule:
+  it tries every keyword in its table's order at each character outside
+  strings, so `SCORE` is `SC OR E`, as on the machine; `?` is `PRINT`; nothing is
+  tokenised in strings, after `REM`, or in `DATA` up to the next `:`. Lines
+  without numbers are numbered in tens.
+- `Petscii.kt`: source text as the C64's characters, as the typist types them:
+  letters in either case are the C64's capitals, and `\`, `^` and `_` stand for
+  `£`, `↑` and `←`.
+- `Assembler.kt`, `Expression.kt`: Elkslop's two-pass 6502 assembler, in the
+  syntax of C64 listings: labels at the start of a line, `$` hex, `%` binary,
+  `* =` for where code goes, `#<label` and `#>label`, `.byte`, `.word` and
+  `.text`, and `;` comments. It looks up opcodes in the `cpu` module's
+  `Opcodes`, the same table the CPU and the disassembler use.
+- `PrgFile.kt`, `D64Writer.kt`: program files as the 1541 stores them, written
+  onto a D64 as the DOS lays them out: BAM, directory, and chains of sectors.
+- `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command
+  line behind `:devkit:buildPrograms`.
+
+The tests check the keyword table against the one in the BASIC ROM, every
+documented opcode against the disassembler, and the disks against the `c64`
+module's GCR encoding. Against the real ROMs in `desktop`, they type a program
+into BASIC and compare what it stores with the tokeniser's output byte for
+byte, and load and run BASIC and machine code from the devkit's disks on the
+emulated 1541.
 
 ## License
 

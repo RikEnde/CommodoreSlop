@@ -1,4 +1,3 @@
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
@@ -235,6 +234,9 @@ class Emulator(
         post { typist.enqueue(text, delayFrames) }
         return skipped
     }
+
+    /** Type each line of [text] at BASIC's prompt, the next once the prompt is back, as after a `LOAD`. */
+    fun typeCommands(text: String, delayFrames: Int = 0) = post { typist.enqueueCommands(text, delayFrames) }
 
     fun cancelTyping() = post { typist.cancel(it) }
 

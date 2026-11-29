@@ -4,20 +4,19 @@ Copyright 2026 The C64slop contributors
 Licensed under the BSD 3-Clause License (see LICENSE). Files listed in
 REUSE.toml as third-party keep their own licenses; see LICENSES/.
 
-The cpu and debugger modules are copied from Beebslop
-(https://github.com/RikEnde/Beebslop), which took them from Elkslop
-(https://github.com/RikEnde/elkslop), Copyright 2026 The Elkslop contributors
-and The Beebslop contributors, under the same BSD 3-Clause License.
-c64/.../C64Labels.kt is adapted from Beebslop's BbcLabels.kt, and the --break
-option and the debugger hooks in desktop/.../Main.kt, Emulator.kt and
-EmulatorWindow.kt from Beebslop's, all under the same license. These files are adapted from Beebslop, under the same
-license: c64/.../Typist.kt, c64/.../KeyboardText.kt, the whole desktop front
-end (desktop/.../Main.kt, Emulator.kt, EmulatorWindow.kt, ScreenPanel.kt,
-KeyMapping.kt, NaturalKeyboard.kt, AudioOutput.kt, MediaFiles.kt,
-AppIcon.kt (the drawing code; the computer is new), IconExport.kt), run.sh
-and desktop/build.gradle.kts.
+The cpu and debugger modules come from Elkslop
+(https://github.com/RikEnde/elkslop), Copyright 2026 The Elkslop contributors,
+under the same BSD 3-Clause License.
 
-c64/.../Via6522.kt is copied from Beebslop, under the same license.
+The devkit module is adapted from Elkslop's, under the same license: its
+assembler, expression reader, tokeniser, file and command line
+(devkit/.../Assembler.kt, Expression.kt, BasicTokeniser.kt, BasicKeywords.kt,
+PrgFile.kt, SourceError.kt, Devkit.kt), their tests and build file, and
+cpu/.../Opcodes.kt, copied. So are desktop/.../Floppy.kt (from Cassette.kt),
+DevkitOnMachineTest.kt, the --run option and programs/README.md.
+
+The app icon (desktop/.../AppIcon.kt) draws Commodore's C= logo, a trademark
+of its owner. C64slop is not affiliated with or endorsed by its owner.
 
 The Commodore 64 ROM images (roms/kernal.rom, roms/basic.rom,
 roms/chargen.rom) and the 1541 disk drive's ROM image (roms/dos1541.rom) are

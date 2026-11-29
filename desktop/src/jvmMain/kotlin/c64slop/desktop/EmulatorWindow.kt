@@ -1,4 +1,3 @@
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
@@ -94,6 +93,9 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         options.disk?.let { insertDisk(it) }
         options.program?.let { loadProgram(it, delayFrames = BOOT_FRAMES) }
         options.typeText?.let { emulator.type(it, delayFrames = BOOT_FRAMES) }
+        options.run?.let { file ->
+            insertDisk(file)?.let { emulator.typeCommands(it.runCommand, delayFrames = BOOT_FRAMES) }
+        }
         emulator.start()
     }
 
@@ -551,16 +553,20 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         screen.requestFocusInWindow()
     }
 
-    private fun insertDisk(file: File) {
-        try {
-            val disk = DiskFile.load(file)
-            // A disk inside the app keeps its changes in memory until Save Disk As.
-            emulator.insertDisk(disk, file.takeUnless(::isBundled))
-            diskName = file.name
-            writeProtectItem.isSelected = disk.writeProtected
-            updateTitle()
+    /** Puts [file] in the drive, building it first if it is a source; null, after saying why, if it can't. */
+    private fun insertDisk(file: File): Floppy? {
+        return try {
+            Floppy.open(file).also { floppy ->
+                // A disk inside the app keeps its changes in memory until Save Disk As,
+                // and so does one built from a source, which mustn't be written over.
+                emulator.insertDisk(floppy.disk, file.takeUnless { floppy.built || isBundled(it) })
+                diskName = file.name
+                writeProtectItem.isSelected = floppy.disk.writeProtected
+                updateTitle()
+            }
         } catch (e: IOException) {
             JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Insert Disk", JOptionPane.ERROR_MESSAGE)
+            null
         }
     }
 
@@ -683,6 +689,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             Disks: insert a D64 from the Disk menu, then LOAD "$",8 and LIST for the directory,
             and LOAD "NAME",8 (or LOAD "*",8 for the first file) and RUN.
             Changes are saved back to the image file; [DISK] shows the drive is running.
+            Insert Disk also takes a BASIC (.bas) or assembler (.asm) source, built onto a new disk.
             """.trimIndent(),
             "Keyboard",
             JOptionPane.PLAIN_MESSAGE,
