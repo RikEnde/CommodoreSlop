@@ -6,6 +6,7 @@
 # Options are passed straight through, for example:
 #   ./run.sh --scale 3
 #   ./run.sh --prg programs/game.prg --joystick 2
+#   ./run.sh --run programs/hello.bas
 #   ./run.sh --screenshot boot.png
 #   ./run.sh --help
 # Needs a JDK 17+: $JAVA_HOME, else .tools/jdk, else `java` on the PATH.

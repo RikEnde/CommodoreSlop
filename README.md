@@ -50,7 +50,9 @@ The window shows the picture and runs in real time. **Machine** has Pause
 switch; **Edit** has Paste as Typing; **Keys** has RUN/STOP + RESTORE, keys a
 host keyboard lacks, f1-f8 and the keyboard layout; **Tape** inserts, plays,
 records, rewinds, ejects and saves cassettes, and turns on Fast Loading;
-**Disk** inserts, ejects, write-protects and saves the 1541's disk; **Joystick** chooses the port the arrow keys work; **Debug** opens the debugger; **View** sets the size;
+**Disk** inserts (a D64, or a BASIC or assembler source built onto a disk),
+ejects, write-protects and saves the 1541's disk; **Joystick** chooses the port
+the arrow keys work; **Debug** opens the debugger; **View** sets the size;
 **Help > Keyboard** lists the keys.
 
 ### Debugger
@@ -165,6 +167,7 @@ on the emulated C64 in one step:
 ```sh
 ./run.sh --run programs/hello.bas
 ./run.sh --run programs/greeting.asm
+./run.sh --run programs/mandelbrot.asm     # all 16 colours; about 8 minutes
 ```
 
 `--run` builds the source onto a disk, puts it in the 1541 and types the
@@ -249,7 +252,8 @@ trimmed Java runtime. It contains the ROMs, the tapes in `tapes/` and the disks
 in `disks/`, and **Insert Tape** and **Insert Disk** open on those. Disks from
 inside the app are never written back to: their changes stay in memory until
 **Save Disk As...**, which opens in `~/Documents`. Writing inside the app would
-break its signature, and fails anyway in `/Applications`.
+break its signature, and fails anyway in `/Applications`. The icon, drawn by
+`AppIcon.kt`, is Commodore's C= logo from the C64's badge.
 
 jpackage only builds for the OS it runs on, so `packageDmg` works on macOS only;
 on Windows and Linux, `packageApp` makes an app folder with the same contents.

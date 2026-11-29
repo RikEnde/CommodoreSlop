@@ -7,11 +7,12 @@ package c64slop.c64
 import c64slop.c64.KeyboardMatrix.Key
 
 /**
- * Presses keys frame by frame, like a very steady typist: pasted text, or key
- * chords from a menu. Call [onFrame] once per frame (a 50th of a second). The
- * KERNAL scans the keyboard from its 60 Hz interrupt, so each key is held, then
- * released, for a few frames; RETURN gets extra time so BASIC can tokenise the
- * line before the next one arrives.
+ * Presses keys frame by frame, like a very steady typist: pasted text, key
+ * chords from a menu, or commands such as `LOAD` and `RUN` that wait for
+ * `READY.` ([enqueueCommands]). Call [onFrame] once per frame (a 50th of a
+ * second). The KERNAL scans the keyboard from its 60 Hz interrupt, so each key
+ * is held, then released, for a few frames; RETURN gets extra time so BASIC can
+ * tokenise the line before the next one arrives.
  *
  * In a chord, the modifiers go down a frame before the last key, as a person
  * would press them. SHIFT LOCK is released before typing, since it would turn
