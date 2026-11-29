@@ -1,13 +1,19 @@
 // SPDX-FileCopyrightText: 2026 The Elkslop contributors
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
 package c64slop.desktop
 
+import java.awt.Color
 import java.awt.Image
 import java.awt.RenderingHints
 import java.awt.Taskbar
+import java.awt.geom.AffineTransform
+import java.awt.geom.Area
+import java.awt.geom.Ellipse2D
+import java.awt.geom.Path2D
+import java.awt.geom.Rectangle2D
+import java.awt.geom.RoundRectangle2D
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -18,73 +24,75 @@ import javax.imageio.ImageIO
 import javax.swing.JFrame
 
 /**
- * The application icon: a pixel-art "breadbin" home computer, a beige wedge
- * with brown keys, a column of amber function keys and a red power light.
- * A generic 8-bit computer, not any maker's logo. Drawn from a 32 x 32 grid
- * and scaled with nearest-neighbour filtering, so it stays crisp at every
- * size. Adapted from Beebslop's `AppIcon`.
+ * The application icon: Commodore's C= logo in white, as on the C64's badge,
+ * on the badge's warm grey, in a rounded square sized for the macOS Dock. The
+ * logo is Commodore's trademark.
+ *
+ * The logo is drawn as shapes, so it is sharp at every size. Its proportions
+ * are measured from the badge, in units of the C's outer radius: the C is a
+ * ring with an inner radius of 0.53, cut off by a vertical line 0.24 right of
+ * its centre; two flags sit in its opening, their slanted ends pointing apart,
+ * with a thin gap between them on the centre line. Adapted from Beebslop's
+ * `AppIcon`, which drew its computer from a grid of pixels instead.
  */
 object AppIcon {
-    private val ART = arrayOf(
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "....oooooooooooooooooooooooo....",
-        "....ohhhhhhhhhhhhhhhhhhhhhho....",
-        "....occcccccccccccccccccccco....",
-        "....ockckckckckckckckckcffco....",
-        "....occcccccccccccccccccccco....",
-        "...ockckckckckckckckckckcffco...",
-        "...occcccccccccccccccccccccco...",
-        "...occkckckckckckckckckccffco...",
-        "...occcccccccccccccccccccccco...",
-        "..ockckckckckckckckckckccffcco..",
-        "..occcccccccccccccccccccccccco..",
-        "..occcccckkkkkkkkkkkkkccccccco..",
-        "..occcccccccccccccccccccccccco..",
-        "..oCCrCCCCCCCCCCCCCCCCCCCCCCCo..",
-        "..oCCCCCCCCCCCCCCCCCCCCCCCCCCo..",
-        "..oooooooooooooooooooooooooooo..",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-        "................................",
-    )
+    /** The badge's grey-brown, behind the logo. */
+    const val BADGE = 0xFF5D594F.toInt()
 
-    private val PALETTE = mapOf(
-        '.' to 0x00000000,
-        'o' to 0xFF3A3028.toInt(), // outline
-        'h' to 0xFFE4D4AE.toInt(), // top edge highlight
-        'c' to 0xFFC8B48C.toInt(), // case
-        'C' to 0xFF9C8662.toInt(), // front of the case
-        'k' to 0xFF5A3E2E.toInt(), // keys
-        'f' to 0xFFD9A441.toInt(), // function keys
-        'r' to 0xFFE0302A.toInt(), // power light
-    )
+    // Measured from the badge, in units of the C's outer radius, from its centre.
+    private const val INNER = 20.0 / 38
+    private const val CUT = 9.0 / 38
+    private const val FLAG_LEFT = 12.0 / 38
+    private const val FLAG_OUTER = 16.0 / 38
+    private const val FLAG_INNER = 2.0 / 38
+    private const val FLAG_LONG = 48.0 / 38
+    private const val FLAG_SHORT = 32.0 / 38
 
-    private val base: BufferedImage by lazy {
-        BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB).apply {
-            for ((y, row) in ART.withIndex()) {
-                for ((x, char) in row.withIndex()) setRGB(x, y, PALETTE.getValue(char))
-            }
+    /** The rounded square, on a canvas of 1024, as macOS draws app icons. */
+    private val square = RoundRectangle2D.Double(100.0, 100.0, 824.0, 824.0, 370.0, 370.0)
+
+    /** The C's outer radius on a canvas of 1024: the logo is 62% as wide as the square. */
+    const val SCALE = 0.62 * 824 / (1 + FLAG_LONG)
+
+    /** Where the C's centre is on a canvas of 1024, so the logo is centred. */
+    const val CENTRE_X = 512 - SCALE * (FLAG_LONG - 1) / 2
+    const val CENTRE_Y = 512.0
+
+    private val logo: Area by lazy {
+        val c = Area(Ellipse2D.Double(-1.0, -1.0, 2.0, 2.0))
+        c.subtract(Area(Ellipse2D.Double(-INNER, -INNER, 2 * INNER, 2 * INNER)))
+        c.subtract(Area(Rectangle2D.Double(CUT, -2.0, 4.0, 4.0)))
+        val upper = Path2D.Double().apply {
+            moveTo(FLAG_LEFT, -FLAG_OUTER)
+            lineTo(FLAG_LONG, -FLAG_OUTER)
+            lineTo(FLAG_SHORT, -FLAG_INNER)
+            lineTo(FLAG_LEFT, -FLAG_INNER)
+            closePath()
         }
+        val lower = Path2D.Double().apply {
+            moveTo(FLAG_LEFT, FLAG_INNER)
+            lineTo(FLAG_SHORT, FLAG_INNER)
+            lineTo(FLAG_LONG, FLAG_OUTER)
+            lineTo(FLAG_LEFT, FLAG_OUTER)
+            closePath()
+        }
+        c.add(Area(upper))
+        c.add(Area(lower))
+        c.transform(AffineTransform(SCALE, 0.0, 0.0, SCALE, CENTRE_X, CENTRE_Y))
+        c
     }
 
     /** The icon at [size] x [size] pixels. */
     fun render(size: Int): BufferedImage {
         val image = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
         val g = image.createGraphics()
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
-        g.drawImage(base, 0, 0, size, size, null)
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+        g.scale(size / 1024.0, size / 1024.0)
+        g.color = Color(BADGE, true)
+        g.fill(square)
+        g.color = Color.WHITE
+        g.fill(logo)
         g.dispose()
         return image
     }

@@ -1,5 +1,4 @@
 // SPDX-FileCopyrightText: 2026 The Elkslop contributors
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
@@ -29,6 +28,9 @@ class Typist {
 
         /** Something to do to the machine between keys, such as loading a program. */
         data class Action(val action: (C64Machine) -> Unit) : Item
+
+        /** Wait until the screen editor waits for a key, with none in the buffer. */
+        data object Prompt : Item
     }
 
     private val pending = ArrayDeque<Item>()
@@ -61,6 +63,20 @@ class Typist {
     fun enqueueAction(delayFrames: Int = 0, action: (C64Machine) -> Unit) {
         pending += Item.Action(action)
         waitFrames = maxOf(waitFrames, delayFrames)
+    }
+
+    /**
+     * Type each line of [text] at BASIC's prompt, with RETURN, after waiting
+     * [delayFrames]. Each line after the first waits until the screen editor is
+     * back waiting for a key: a `LOAD` from disk doesn't read the keyboard while
+     * it runs, so keys typed meanwhile would be lost. If the prompt never comes
+     * back, the rest is never typed.
+     */
+    fun enqueueCommands(text: String, delayFrames: Int = 0) {
+        for ((index, line) in text.lines().withIndex()) {
+            if (index > 0) pending += Item.Prompt
+            enqueue(line + "\n", if (index == 0) delayFrames else 0)
+        }
     }
 
     fun cancel(machine: C64Machine) {
@@ -100,6 +116,10 @@ class Typist {
                 item.action(machine)
                 waitFrames = RELEASE_FRAMES
             }
+            // The editor's input loop ($E5CD) copies the buffer's count ($C6) to
+            // $CC, which turns the cursor on when 0; BASIC leaves $CC set while
+            // it runs a command, and so does the KERNAL while it loads.
+            Item.Prompt -> if (machine.ram[BLNSW].toInt() != 0 || machine.ram[NDX].toInt() != 0) pending.addFirst(item)
         }
     }
 
@@ -124,5 +144,11 @@ class Typist {
         const val RELEASE_FRAMES = 2
         const val RETURN_FRAMES = 8
         const val MODIFIER_LEAD_FRAMES = 1
+
+        /** The KERNAL's cursor blink switch: 0 while the editor waits for a key. */
+        const val BLNSW = 0xCC
+
+        /** The number of keys in the KERNAL's keyboard buffer. */
+        const val NDX = 0xC6
     }
 }

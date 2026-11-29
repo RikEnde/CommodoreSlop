@@ -26,6 +26,9 @@ hs_err_pid*.log
 # Your own tapes, disks and programs, never published.
 local/
 
+# Session notes for resuming work; kept locally only.
+RESUME.md
+
 # Track only the media we may publish, each listed by name; anything else
 # put in tapes/ or disks/ stays local.
 tapes/*
@@ -36,6 +39,14 @@ disks/*
 !disks/README.md
 !disks/trex64.d64
 !disks/trex64-LICENSE.txt
+
+# Your own programs and the disks built from them stay local. Only the
+# examples and the README are tracked; programs/build/ is ignored above.
+programs/*
+!programs/README.md
+!programs/hello.bas
+!programs/greeting.asm
+!programs/mandelbrot.asm
 
 # Track only the ROMs the emulator needs; other images (backups,
 # alternative dumps) stay local.

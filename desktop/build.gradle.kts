@@ -1,4 +1,3 @@
-// SPDX-FileCopyrightText: 2026 The Beebslop contributors
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
@@ -15,6 +14,7 @@ kotlin {
         jvmMain.dependencies {
             implementation(project(":c64"))
             implementation(project(":debugger"))
+            implementation(project(":devkit"))
         }
         jvmTest.dependencies { implementation(kotlin("test")) }
     }

@@ -24,6 +24,11 @@ SID. Its BASIC V2 came from Microsoft's 6502 BASIC; the KERNAL is Commodore's.
 - The MOS 6526 CIA and 6581 SID datasheets; the debugger's names for the CIA
   registers (`PRA`, `TA_LO`, `ICR` and so on) are the 6526 datasheet's.
 - **Philip "Pepto" Timmermann**: the Colodore palette, measured from a PAL C64.
+- The devkit's BASIC tokeniser follows the BASIC V2 ROM's own (CRUNCH, at
+  `$A579`); its keyword table is checked against the BASIC ROM itself, and its
+  output against what BASIC stores when the same lines are typed. Its D64
+  writer lays out the BAM and directory as the 1541's DOS does, and the tests
+  load its disks through that DOS.
 
 ## Emulators
 
