@@ -31,8 +31,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * [fastTape] on, it runs flat out while the cassette motor runs, so software
  * still sees the real timing and can't tell.
  *
- * A disk inserted from a file is saved back to it when the drive's motor stops
- * after writing, when it is ejected, and when the emulator stops.
+ * A disk inserted from a D64 file is saved back to it when the drive's motor
+ * stops after writing, when it is ejected, and when the emulator stops. One
+ * built from a source has no file, so its changes stay in memory.
  */
 class Emulator(
     private val createMachine: () -> C64Machine,

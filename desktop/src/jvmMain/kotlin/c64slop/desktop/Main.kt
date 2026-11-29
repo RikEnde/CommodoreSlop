@@ -62,6 +62,7 @@ data class Options(
     val logKeys: Boolean = false,
     val sound: Boolean = true,
     val tape: File? = null,
+    /** A D64 image, or a BASIC or assembler source to build onto a disk. */
     val disk: File? = null,
     /** A disk or source to load and run, as `--disk` with the command typed. */
     val run: File? = null,
@@ -243,8 +244,9 @@ class HeadlessRun(val machine: C64Machine, val breakpoint: Int?)
 /**
  * Builds a machine and runs [Options.screenshotFrames] frames (50ths of a
  * second) as fast as possible, with the tape, disk, program and text from
- * [options]. A tape plays only if the text starts it, with PLAY down. Disk
- * changes are not saved.
+ * [options]. A tape plays only if the text starts it, with PLAY down. A source
+ * given as the disk is built onto one first; with [Options.run], the commands
+ * that load and run it are typed. Disk changes are not saved.
  *
  * With [Options.breakpoints], the run ends as soon as the CPU is about to
  * execute one of them; the frame count is then the most it runs.

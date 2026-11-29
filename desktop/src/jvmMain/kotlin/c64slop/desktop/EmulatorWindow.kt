@@ -681,6 +681,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             Paste as Typing types text from the clipboard, letters in either case as capitals.
 
             Programs: Machine > Load Program puts a PRG file in memory, and RUNs it if it is BASIC.
+            To build and run your own BASIC or assembler source, start with --run FILE.
 
             Tapes: insert one from the Tape menu, type LOAD and RETURN, then Tape > Play.
             To save, use Tape > New Blank Tape, SAVE "NAME", Tape > Record, then Tape > Save Tape As.
