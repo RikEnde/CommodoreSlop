@@ -3,7 +3,6 @@
 
 package c64slop.desktop
 
-import c64slop.c64.C64Clock
 import c64slop.c64.C64Machine
 import c64slop.c64.Disk
 import c64slop.c64.Joystick
@@ -12,7 +11,8 @@ import c64slop.c64.KeyboardText
 import c64slop.c64.Program
 import c64slop.c64.Tape
 import c64slop.c64.Typist
-import c64slop.c64.Vic6569
+import c64slop.c64.VicII
+import c64slop.c64.VideoStandard
 import c64slop.c64.load
 import c64slop.debugger.DebugSession
 import c64slop.debugger.DebugTarget
@@ -22,7 +22,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * Runs one C64 on a dedicated thread in real time, one VIC-II frame (a 50th of
- * a second) at a time. Adapted from Beebslop's `Emulator`.
+ * a second, or a 60th on NTSC) at a time. Adapted from Beebslop's `Emulator`.
+ * [createMachine] builds a machine for a [VideoStandard]; [powerCycle] can
+ * switch to the other one.
  *
  * Only the emulation thread touches the machine. Other threads talk to it
  * through [post] and read the picture through [copyFrame]. With sound on, the
@@ -36,7 +38,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * built from a source has no file, so its changes stay in memory.
  */
 class Emulator(
-    private val createMachine: () -> C64Machine,
+    private val createMachine: (VideoStandard) -> C64Machine,
+    initialStandard: VideoStandard = VideoStandard.PAL,
     private val soundEnabled: Boolean,
     private val listener: Listener,
 ) {
@@ -68,10 +71,14 @@ class Emulator(
 
     private val commands = ConcurrentLinkedQueue<(C64Machine) -> Unit>()
     private val frameLock = Any()
-    private val published = IntArray(Vic6569.WIDTH * Vic6569.HEIGHT)
+    private val published = IntArray(VicII.WIDTH * VicII.HEIGHT)
     private val typist = Typist()
     private val natural = NaturalKeyboard()
-    private var machine = createMachine()
+    private var machine = createMachine(initialStandard)
+
+    /** PAL or NTSC: the machine's, or the one [powerCycle] is about to switch to. */
+    @Volatile var standard: VideoStandard = initialStandard
+        private set
     private var thread: Thread? = null
     private var motorRunning = false
     private var slot: Slot? = null
@@ -329,15 +336,23 @@ class Emulator(
         }
     }
 
-    /** Switch off and on: fresh RAM and chips. The cassette and disk stay in, the datasette's keys as they were. */
-    fun powerCycle() = post { old ->
+    /**
+     * Switch off and on: fresh RAM and chips, built for [newStandard]. The
+     * cassette and disk stay in, the datasette's keys as they were.
+     */
+    fun powerCycle(newStandard: VideoStandard = standard) {
+        standard = newStandard
+        post { old -> replaceMachine(old, newStandard) }
+    }
+
+    private fun replaceMachine(old: C64Machine, newStandard: VideoStandard) {
         typist.cancel(old)
         natural.reset()
         holds.clear()
         pendingReleases.clear()
         restoreFrames = 0
         unfinished = null
-        machine = createMachine().also { fresh ->
+        machine = createMachine(newStandard).also { fresh ->
             fresh.datasette.tape = old.datasette.tape
             fresh.datasette.playDown = old.datasette.playDown
             fresh.datasette.recordDown = old.datasette.recordDown
@@ -402,7 +417,7 @@ class Emulator(
                 continue
             }
             paceCycles += elapsed
-            val ahead = paceStart + paceCycles * 1_000_000_000L / C64Clock.CYCLES_PER_SECOND - System.nanoTime()
+            val ahead = paceStart + paceCycles * 1_000_000_000L / machine.standard.cyclesPerSecond - System.nanoTime()
             if (ahead > 0) {
                 Thread.sleep(ahead / 1_000_000, (ahead % 1_000_000).toInt())
             } else if (ahead < -100_000_000) {
@@ -490,7 +505,7 @@ class Emulator(
 
         /**
          * Runs [frame]: on to the VIC-II's next wrap to raster line 0, which is
-         * always [C64Clock.CYCLES_PER_FRAME] cycles on the PAL chip.
+         * always [VideoStandard.cyclesPerFrame] cycles.
          *
          * [shouldStop] is asked before each step and [stepped] told after it,
          * for a debugger. True means the frame is done; false means

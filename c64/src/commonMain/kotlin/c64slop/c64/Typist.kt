@@ -10,7 +10,7 @@ import c64slop.c64.KeyboardMatrix.Key
  * Presses keys frame by frame, like a very steady typist: pasted text, key
  * chords from a menu, or commands such as `LOAD` and `RUN` that wait for
  * `READY.` ([enqueueCommands]). Call [onFrame] once per frame (a 50th of a
- * second). The KERNAL scans the keyboard from its 60 Hz interrupt, so each key
+ * second, or a 60th on NTSC). The KERNAL scans the keyboard from its 60 Hz interrupt, so each key
  * is held, then released, for a few frames; RETURN gets extra time so BASIC can
  * tokenise the line before the next one arrives.
  *

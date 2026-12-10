@@ -15,6 +15,11 @@ package c64slop.c64
  * pulse giving its length in units of 8 cycles. A zero byte is an overflow: in
  * version 1 the next three bytes give the length in cycles; in version 0 it
  * stands for a pause, taken as 256 units. [toTap] writes version 1.
+ *
+ * TAP images of C64 tapes count PAL cycles. The datasette plays pulses for the
+ * same number of cycles on either machine, so on an NTSC C64 a tape plays
+ * about 4% fast, where a real datasette's motor runs at the same speed on
+ * both. Loaders that are strict about pulse lengths may not cope.
  */
 class Tape private constructor(private var pulses: IntArray, size: Int) {
     /** Pulses recorded, from the start of the tape. */
@@ -31,7 +36,7 @@ class Tape private constructor(private var pulses: IntArray, size: Int) {
     val seconds: Double get() {
         var cycles = 0L
         for (i in 0 until length) cycles += pulses[i]
-        return cycles / C64Clock.CYCLES_PER_SECOND.toDouble()
+        return cycles / VideoStandard.PAL.cyclesPerSecond.toDouble()
     }
 
     fun rewind() { position = 0 }

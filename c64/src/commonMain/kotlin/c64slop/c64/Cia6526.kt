@@ -31,8 +31,8 @@ interface CiaPorts {
  * - In one-shot mode, writing a timer's high byte loads and starts it.
  * - PB6 and PB7 can show timer A's and B's underflows, as a pulse or a toggle.
  * - The time-of-day clock counts tenths of a second in BCD, in 12-hour form,
- *   from the 50 Hz [todPulse] (divided by 5, or by 6 if CRA bit 7 asks for
- *   60 Hz). Reading the hours latches the clock until the tenths are read;
+ *   from the mains [todPulse], divided by 5, or by 6 if CRA bit 7 says the
+ *   mains is 60 Hz. Reading the hours latches the clock until the tenths are read;
  *   writing the hours stops it until the tenths are written. It interrupts
  *   when it matches the alarm.
  * - The serial port shifts out a byte at half timer A's underflow rate and then
@@ -143,7 +143,7 @@ class Cia6526(private val ports: CiaPorts = object : CiaPorts {}) : IoDevice {
         if ((underflowA || underflowB || pulses) && (cra or crb) and CR_PBON != 0) ports.writeB(drivenB)
     }
 
-    /** One cycle of the 50 Hz power-line clock on the TOD pin. */
+    /** One cycle of the 50 or 60 Hz power-line clock on the TOD pin. */
     fun todPulse() {
         todPrescaler++
         if (todPrescaler < if (cra and CRA_TODIN != 0) 5 else 6) return

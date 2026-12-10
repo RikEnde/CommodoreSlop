@@ -33,7 +33,7 @@ class C64MemoryBus(
     charRom: ByteArray,
     val port: ProcessorPort,
     val clock: C64Clock,
-    private val vic: Vic6569,
+    private val vic: VicII,
 ) : MemoryBus {
     private val basic = basicRom.copyOf()
     private val kernal = kernalRom.copyOf()

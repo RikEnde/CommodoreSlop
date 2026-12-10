@@ -4,9 +4,9 @@
 package c64slop.c64
 
 /**
- * Machine time in cycles of the PAL C64's system clock, φ2: 985,248 Hz, the
- * 17.734475 MHz crystal divided by 18. One cycle is one CPU bus cycle and one
- * VIC-II cycle of 8 pixels.
+ * Machine time in cycles of the C64's system clock, φ2: 985,248 Hz on a PAL
+ * machine, 1,022,727 Hz on an NTSC one ([VideoStandard]). One cycle is one CPU
+ * bus cycle and one VIC-II cycle of 8 pixels.
  *
  * The CPU normally takes one cycle per bus access. The VIC-II takes the bus
  * from it on bad lines and for sprite data by pulling BA low, which is wired to
@@ -40,12 +40,5 @@ class C64Clock {
     internal fun cycle() {
         cycles++
         onTick?.invoke(cycles)
-    }
-
-    companion object {
-        const val CYCLES_PER_SECOND = 985_248
-
-        /** 63 cycles a line, 312 lines a frame: 50.125 frames a second. */
-        const val CYCLES_PER_FRAME = 63 * 312
     }
 }

@@ -5,9 +5,12 @@ package c64slop.desktop
 
 import c64slop.c64.C64Machine
 import c64slop.c64.Program
+import c64slop.c64.VideoStandard
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -92,10 +95,48 @@ class EmulatorTest {
 
     @Test
     fun runFrameRunsOneWholeFrame() {
-        val machine: C64Machine = testRoms()?.newMachine() ?: return
-        Emulator.runFrame(machine)
-        val elapsed = Emulator.runFrame(machine)
-        // An instruction can overrun the frame by a few cycles; the next one is that much shorter.
-        assertTrue(elapsed in 19_656L - 10..19_656L + 10, "$elapsed cycles")
+        for (standard in VideoStandard.entries) {
+            val machine: C64Machine = testRoms()?.newMachine(standard) ?: return
+            Emulator.runFrame(machine)
+            val elapsed = Emulator.runFrame(machine)
+            // An instruction can overrun the frame by a few cycles; the next one is that much shorter.
+            val frame = standard.cyclesPerFrame.toLong()
+            assertTrue(elapsed in frame - 10..frame + 10, "$standard: $elapsed cycles")
+        }
+    }
+
+    @Test
+    fun powerCyclesIntoAnNtscMachineAndBack() {
+        val roms = testRoms() ?: return
+        val emulator = Emulator(
+            createMachine = roms::newMachine,
+            soundEnabled = false,
+            listener = object : Emulator.Listener {
+                override fun frameReady(frameCount: Long) {}
+                override fun stopped(error: Throwable) = throw AssertionError(error)
+            },
+        )
+        fun kernalSaysPal(): Boolean {
+            val flag = CompletableFuture<Boolean>()
+            emulator.post { flag.complete(it.ram[0x02A6].toInt() == 1) }
+            return flag.get(5, TimeUnit.SECONDS)
+        }
+        emulator.start()
+        try {
+            emulator.waitFor("READY.", 10) { screen -> screen.any { it == "READY." } }
+            assertTrue(kernalSaysPal())
+            emulator.powerCycle(VideoStandard.NTSC)
+            assertEquals(VideoStandard.NTSC, emulator.standard)
+            emulator.waitFor("READY. on NTSC", 10) { screen -> screen.any { it == "READY." } }
+            assertFalse(kernalSaysPal())
+            emulator.powerCycle()
+            emulator.waitFor("READY. still NTSC", 10) { screen -> screen.any { it == "READY." } }
+            assertFalse(kernalSaysPal(), "a plain power cycle keeps the standard")
+            emulator.powerCycle(VideoStandard.PAL)
+            emulator.waitFor("READY. on PAL", 10) { screen -> screen.any { it == "READY." } }
+            assertTrue(kernalSaysPal())
+        } finally {
+            emulator.stop()
+        }
     }
 }

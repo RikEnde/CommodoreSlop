@@ -6,8 +6,9 @@ package c64slop.c64
 import c64slop.cpu.Cpu6502
 
 /**
- * One PAL Commodore 64, as just switched on. UI, file loading and real-time
- * pacing live outside.
+ * One Commodore 64, PAL or NTSC as [standard] says, as just switched on. The
+ * standard sets the clock rate, the VIC-II and the mains frequency; the ROMs
+ * are the same. UI, file loading and real-time pacing live outside.
  *
  * Wiring, from the *C64 Programmer's Reference Guide* (appendix L) and MAME's
  * `c64.cpp`:
@@ -19,14 +20,21 @@ import c64slop.cpu.Cpu6502
  *   interrupt, and RESTORE, go to NMI.
  * - The 6510's own port ([ProcessorPort]) banks the ROMs and drives the
  *   datasette's motor and write line, and reads its keys.
- * - Both CIAs' time-of-day clocks count the 50 Hz mains.
+ * - Both CIAs' time-of-day clocks count the mains: 50 Hz, or 60 Hz for NTSC.
  * - Given [driveRom], a 1541 ([Drive1541]) is device 8 on the serial bus. It
- *   runs at 1 MHz, a little faster than the C64's 985,248 Hz; after each C64
- *   cycle it runs instructions until it has caught up, so the two stay within
- *   an instruction of each other, which the serial protocol and fast loaders
- *   tolerate.
+ *   runs at 1 MHz, a little off the C64's 985,248 Hz (PAL) or 1,022,727 Hz
+ *   (NTSC); after each C64 cycle it runs instructions until it has caught up,
+ *   so the two stay within an instruction of each other, which the serial
+ *   protocol and fast loaders tolerate.
  */
-class C64Machine(kernalRom: ByteArray, basicRom: ByteArray, charRom: ByteArray, driveRom: ByteArray? = null) {
+class C64Machine(
+    kernalRom: ByteArray,
+    basicRom: ByteArray,
+    charRom: ByteArray,
+    driveRom: ByteArray? = null,
+    val standard: VideoStandard = VideoStandard.PAL,
+) {
+    private val clockHz = standard.cyclesPerSecond
     val ram = ByteArray(0x10000)
     val colorRam = ByteArray(0x400)
     val clock = C64Clock()
@@ -56,8 +64,8 @@ class C64Machine(kernalRom: ByteArray, basicRom: ByteArray, charRom: ByteArray, 
         override fun writeA(driven: Int) = serialBus.drive(driven)
     })
 
-    val vic = Vic6569(ram, charRom, colorRam) { (cia2.drivenA and 3) xor 3 }
-    val sid = Sid6581()
+    val vic = VicII(ram, charRom, colorRam, standard) { (cia2.drivenA and 3) xor 3 }
+    val sid = Sid6581(standard.cyclesPerSecond)
     val bus = C64MemoryBus(ram, colorRam, basicRom, kernalRom, charRom, port, clock, vic)
     val cpu = Cpu6502(bus)
 
@@ -67,7 +75,7 @@ class C64Machine(kernalRom: ByteArray, basicRom: ByteArray, charRom: ByteArray, 
     private var nmiLine = false
     private var mainsPhase = 0
 
-    /** How far the drive is behind the C64, in units of 1/(985,248 × 1,000,000) s. */
+    /** How far the drive is behind the C64, in units of 1/(φ2 × 1,000,000) s. */
     private var driveLag = 0L
 
     init {
@@ -116,7 +124,7 @@ class C64Machine(kernalRom: ByteArray, basicRom: ByteArray, charRom: ByteArray, 
         while (clock.cycles - start < count) step()
     }
 
-    fun runForSeconds(seconds: Double) = runForCycles((seconds * C64Clock.CYCLES_PER_SECOND).toLong())
+    fun runForSeconds(seconds: Double) = runForCycles((seconds * standard.cyclesPerSecond).toLong())
 
     /**
      * The text screen: 25 rows of 40 characters from the video matrix the
@@ -140,21 +148,19 @@ class C64Machine(kernalRom: ByteArray, basicRom: ByteArray, charRom: ByteArray, 
         datasette.tick(port.motorOn, port.cassetteWrite)
         port.senseDown = datasette.keyDown
         cia1.setFlagInput(datasette.readLine)
-        mainsPhase += MAINS_HZ
-        if (mainsPhase >= C64Clock.CYCLES_PER_SECOND) {
-            mainsPhase -= C64Clock.CYCLES_PER_SECOND
+        mainsPhase += standard.mainsHz
+        if (mainsPhase >= clockHz) {
+            mainsPhase -= clockHz
             cia1.todPulse()
             cia2.todPulse()
         }
         drive?.let {
             driveLag += Drive1541.CYCLES_PER_SECOND
-            while (driveLag > 0) driveLag -= it.step().toLong() * C64Clock.CYCLES_PER_SECOND
+            while (driveLag > 0) driveLag -= it.step().toLong() * clockHz
         }
     }
 
     companion object {
-        const val MAINS_HZ = 50
-
         /** A screen code, 0-127, as ASCII; `@` is 0, letters 1-26, and 32-63 match ASCII. */
         fun screenCodeToChar(code: Int): Char = when (code) {
             0 -> '@'
