@@ -3,7 +3,6 @@
 
 package c64slop.desktop
 
-import c64slop.c64.C64Clock
 import c64slop.c64.Joystick
 import c64slop.c64.KeyboardMatrix.Key
 import java.awt.event.KeyEvent
@@ -117,7 +116,7 @@ class KeyMappingTest {
         machine.runForSeconds(3.0)
         fun frames(count: Int) = repeat(count) {
             natural.onFrame(machine.keyboard)
-            machine.runForCycles(C64Clock.CYCLES_PER_FRAME.toLong())
+            machine.runForCycles(machine.standard.cyclesPerFrame.toLong())
         }
         fun tap(keyCode: Int, char: Char, shift: Boolean = false) {
             if (shift) natural.modifier(Key.LEFT_SHIFT, true)

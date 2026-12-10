@@ -1,6 +1,7 @@
 # C64slop
 
-An emulator of the PAL Commodore 64, in Kotlin Multiplatform. It is built the
+An emulator of the Commodore 64, European PAL or American NTSC, in Kotlin
+Multiplatform. It is built the
 same way as its siblings [Beebslop](https://github.com/RikEnde/Beebslop), a BBC
 Micro emulator, and [Elkslop](https://github.com/RikEnde/elkslop), an Acorn
 Electron emulator: a platform-free emulation core, a Swing desktop front end,
@@ -29,11 +30,12 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | Option | Meaning |
 |---|---|
 | `--roms DIR` | Directory with `kernal.rom`, `basic.rom`, `chargen.rom` and `dos1541.rom` (default: built in) |
-| `--scale 1\|2\|3` | Window size; 1 is 384 x 272 (default: 2) |
+| `--scale 1\|2\|3` | Window size; 1 is 384 x 272, or 384 x 222 for NTSC (default: 2) |
+| `--ntsc` | Start as an American NTSC C64 instead of a European PAL one |
 | `--screenshot FILE` | Run without a window, save a PNG of the picture, then exit |
 | `--disassemble A-B` | Run without a window, then print the machine code from hex address A to B, as in `--disassemble E5CD-E5FF` |
 | `--origin ADDR` | With `--disassemble`: number the listing from hex ADDR, for code that is copied there before it runs |
-| `--frames N` | 50ths of a second to run before the screenshot or listing (default: 200); a load from disk needs about 4000 |
+| `--frames N` | Frames to run before the screenshot or listing, 50 a second (60 for NTSC) (default: 200); a load from disk needs about 4000 |
 | `--break ADDR` | Stop at hex ADDR and open the debugger; repeat for more. Without a window (with `--disassemble`), the run ends there instead and the registers are printed before the listing |
 | `--tape FILE` | Put a TAP cassette image in the datasette |
 | `--disk FILE` | Put a D64 disk image in the 1541, drive 8; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a disk first |
@@ -46,8 +48,8 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--log-keys` | Print each host key event and the C64 key it maps to |
 
 The window shows the picture and runs in real time. **Machine** has Pause
-(Cmd+P, or Ctrl+Shift+P off macOS), Reset, Power Cycle, Load Program and a Sound
-switch; **Edit** has Paste as Typing; **Keys** has RUN/STOP + RESTORE, keys a
+(Cmd+P, or Ctrl+Shift+P off macOS), Reset, Power Cycle, PAL or NTSC (choosing
+the other power-cycles into it), Load Program and a Sound switch; **Edit** has Paste as Typing; **Keys** has RUN/STOP + RESTORE, keys a
 host keyboard lacks, f1-f8 and the keyboard layout; **Tape** inserts, plays,
 records, rewinds, ejects and saves cassettes, and turns on Fast Loading;
 **Disk** inserts (a D64, or a BASIC or assembler source built onto a disk),
@@ -317,12 +319,13 @@ The production code is in `c64/src/commonMain/kotlin/c64slop/c64`.
 | File | Contents |
 |---|---|
 | `C64Machine.kt` | One C64: the chips and their wiring, and `screenLines()` for tests |
-| `C64Clock.kt` | Machine time in φ2 cycles: 985,248 a second, 19,656 a frame |
+| `C64Clock.kt` | Machine time in φ2 cycles |
+| `VideoStandard.kt` | PAL or NTSC: φ2 (985,248 or 1,022,727 Hz), cycles a line, lines a frame, the mains frequency |
 | `C64MemoryBus.kt` | The PLA's banking, I/O decoding, and RDY while the VIC-II has the bus |
 | `ProcessorPort.kt` | The 6510's port at `$00`/`$01`: ROM banking and the datasette |
 | `IoDevice.kt` | The I/O chips' interface, and their places at `$D000-$DFFF` |
 | `Cia6526.kt` | The 6526 CIA, used twice: ports, timers A and B, time of day, interrupts |
-| `Vic6569.kt` | The PAL VIC-II, run cycle by cycle: text, bitmaps, sprites, borders, raster IRQ |
+| `VicII.kt` | The VIC-II, PAL 6569 or NTSC 6567R8, run cycle by cycle: text, bitmaps, sprites, borders, raster IRQ |
 | `Sid6581.kt` | The 6581 SID: three voices, ADSR envelopes, the filter, and resampling for the host |
 | `KeyboardMatrix.kt` | The 8 x 8 keyboard matrix, SHIFT LOCK, RESTORE and the joysticks |
 | `KeyboardText.kt` | Which key and SHIFT type each character |
@@ -363,6 +366,9 @@ With no cartridge, as the KERNAL leaves it (`$01` = `$37`):
 
 - the KERNAL boots to `READY.` with `38911 BASIC BYTES FREE`, frames arrive at
   50 Hz, and its timer interrupt runs the jiffy clock;
+- an NTSC machine boots too, and the KERNAL sees NTSC at `$02A6`; its frames
+  arrive at 60 Hz, the jiffy clock and time of day still keep time, and
+  sprites show where their coordinates say;
 - BASIC programs are typed through the keyboard matrix and run, and a program
   loaded into memory runs;
 - `LOAD "$",8` with no drive gives `DEVICE NOT PRESENT`;
@@ -377,7 +383,8 @@ With no cartridge, as the KERNAL leaves it (`$01` = `$37`):
 
 `desktop/src/jvmTest` checks the key mappings, typing in the Natural layout on
 the real ROMs, a program loaded and run on the real-time emulator thread and
-stopped with RUN/STOP + RESTORE, TAP and PRG files, screenshots and options. It
+stopped with RUN/STOP + RESTORE, power cycling between PAL and NTSC, TAP and
+PRG files, screenshots and options. It
 loads T-Rex 64 from its D64 with `LOAD "*",8`, comparing every byte with the
 file on the disk, and runs it; and a `SAVE` reaches the D64 file once the
 drive's motor stops. A headless run with `--break` stops in the KERNAL's IRQ

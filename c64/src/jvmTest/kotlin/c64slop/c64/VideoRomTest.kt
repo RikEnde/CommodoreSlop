@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
  */
 class VideoRomTest {
     private val frames = File("build/test-frames")
-    private val palette = Vic6569.PALETTE
+    private val palette = VicII.PALETTE
 
     // The 40-column display window starts at X coordinate 24 (picture column
     // 124) and the 25-row one at raster line 51.

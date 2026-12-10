@@ -8,6 +8,7 @@ import c64slop.c64.Joystick
 import c64slop.c64.KeyboardMatrix.Key
 import c64slop.c64.Tape
 import c64slop.c64.C64Labels
+import c64slop.c64.VideoStandard
 import c64slop.debugger.DebuggerWindow
 import java.awt.BorderLayout
 import java.awt.FileDialog
@@ -42,7 +43,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
     /** The datasette's keys, as the Tape menu last set them. */
     private enum class TapeKeys { STOP, PLAY, RECORD }
 
-    private val emulator = Emulator(roms::newMachine, options.sound, this)
+    private val emulator = Emulator(roms::newMachine, options.standard, options.sound, this)
     private val frame = JFrame()
     private val screen = ScreenPanel(emulator)
     private val isMac = System.getProperty("os.name").startsWith("Mac")
@@ -78,6 +79,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         frame.jMenuBar = createMenuBar()
         frame.contentPane.add(screen, BorderLayout.CENTER)
         screen.scale = options.scale
+        screen.standard = options.standard
         screen.addKeyListener(keyListener)
         screen.addFocusListener(object : FocusAdapter() {
             // Keys released while another window has focus never reach us.
@@ -298,6 +300,18 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
                 emulator.powerCycle()
             })
             addSeparator()
+            val standards = ButtonGroup()
+            for ((standard, title) in listOf(
+                VideoStandard.PAL to "PAL  (Europe, 50 Hz)",
+                VideoStandard.NTSC to "NTSC  (America, 60 Hz)",
+            )) {
+                val choice = JRadioButtonMenuItem(title, standard == options.standard)
+                choice.toolTipText = "Switches to a ${standard.name} C64 by power cycling: what is in memory is lost"
+                choice.addActionListener { setStandard(standard) }
+                standards.add(choice)
+                add(choice)
+            }
+            addSeparator()
             add(item("Load Program...", shortcut(KeyEvent.VK_L)) { chooseProgram() })
             addSeparator()
             add(JCheckBoxMenuItem("Sound", options.sound).apply {
@@ -475,6 +489,17 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         if (isMac) InputEvent.META_DOWN_MASK else InputEvent.CTRL_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK,
     )
 
+    /** Power cycle into a machine for [standard]; the window takes that standard's shape. */
+    private fun setStandard(standard: VideoStandard) {
+        if (standard == emulator.standard) return
+        resume()
+        emulator.powerCycle(standard)
+        screen.standard = standard
+        frame.pack()
+        updateTitle()
+        screen.requestFocusInWindow()
+    }
+
     private fun resume() {
         emulator.paused = false
         pauseItem.isSelected = false
@@ -483,6 +508,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
 
     private fun updateTitle() {
         frame.title = "C64slop - Commodore 64" +
+            (if (emulator.standard == VideoStandard.NTSC) "  [NTSC]" else "") +
             (if (shiftLock) "  [SHIFT LOCK]" else "") +
             (if (naturalLayout) "  [NATURAL]" else "") +
             (if (joystickPort != 0) "  [JOYSTICK $joystickPort]" else "") +

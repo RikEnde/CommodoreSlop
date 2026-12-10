@@ -4,6 +4,7 @@
 package c64slop.desktop
 
 import c64slop.c64.Tape
+import c64slop.c64.VideoStandard
 import java.io.File
 import java.io.IOException
 import javax.imageio.ImageIO
@@ -64,7 +65,22 @@ class MediaFilesTest {
     }
 
     @Test
+    fun ntscScreenshotIsShorter() {
+        val roms = testRoms() ?: return
+        val file = File(dir, "boot-ntsc.png")
+        saveScreenshot(roms, Options(screenshotFrames = 180, standard = VideoStandard.NTSC), file)
+        val image = ImageIO.read(file)
+        assertEquals(384, image.width)
+        assertEquals(222, image.height)
+        val border = image.getRGB(4, 4) and 0xFFFFFF
+        val background = image.getRGB(192, 110) and 0xFFFFFF
+        assertTrue(border != background, "border %06X, background %06X".format(border, background))
+    }
+
+    @Test
     fun parsesOptions() {
+        assertEquals(VideoStandard.PAL, Options.parse(arrayOf()).standard)
+        assertEquals(VideoStandard.NTSC, Options.parse(arrayOf("--ntsc")).standard)
         val options = Options.parse(arrayOf("--scale", "3", "--joystick", "2", "--type", "LIST\\n", "--no-sound"))
         assertEquals(3, options.scale)
         assertEquals(2, options.joystickPort)

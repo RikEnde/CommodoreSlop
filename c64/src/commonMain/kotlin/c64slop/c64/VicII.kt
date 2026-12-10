@@ -4,8 +4,11 @@
 package c64slop.c64
 
 /**
- * The MOS 6569 VIC-II, the PAL C64's video chip, run one cycle at a time: 63
- * cycles a line, 312 lines a frame, 8 pixels a cycle.
+ * The VIC-II, the C64's video chip, run one cycle at a time, 8 pixels a cycle:
+ * the PAL 6569, with 63 cycles a line and 312 lines a frame, or the NTSC
+ * 6567R8, with 65 and 263, as [standard] says. The two NTSC cycles come after
+ * the graphics fetches, so sprites 0-2 are fetched two cycles later in the line
+ * and everything else happens in the same cycle on both.
  *
  * The sequence within a line follows Christian Bauer's *The MOS 6567/6569
  * video controller (VIC-II) and its application in the Commodore 64* (1996):
@@ -27,15 +30,19 @@ package c64slop.c64
  *   24 pixels (48 X-expanded) from where its X coordinate matches, in high
  *   resolution or multicolor, behind or in front of the foreground graphics.
  *   Sprite-sprite and sprite-background collisions set `$D01E` and `$D01F`.
+ *   (On the 6567R8, sprite 0's pointer is read in cycle 60.)
  * - **Border.** The main and vertical border flip-flops follow the six rules of
  *   Bauer's section 3.9, compared pixel by pixel, so opening the borders works.
  * - **Interrupts.** Raster compare (at cycle 1, or 2 in line 0, and when the
  *   compare value is written) and the two collision interrupts.
  *
- * The picture is [WIDTH] by [HEIGHT] pixels of RGB: every pixel of every
- * line, including blanking. X coordinates count as on the chip, from `$194` at
- * cycle 1 to `$1F7`, then from 0; so picture column `x` shows X coordinate
- * `x - 100` (or `x + 404` left of zero). Picture row `y` is raster line `y`.
+ * The picture is [WIDTH] by [HEIGHT] pixels of RGB, room for every pixel of
+ * every line of either chip, including blanking; the NTSC chip leaves the
+ * bottom rows unused. Picture row `y` is raster line `y`. X coordinates count
+ * as on the chip: on the 6569 from `$194` at cycle 1 to `$1F7`, then from 0;
+ * on the 6567R8 from `$19C` to `$1FF`, then from 0, with `$184-$18B` twice.
+ * Either way picture column `x` shows X coordinate `x - 100` from column 100
+ * to the right edge of the display window and well beyond ([xCoordinate]).
  *
  * Simplified: each cycle's 8 pixels are drawn with the registers as they are at
  * the end of that cycle, so a mid-line register change takes effect on a cycle
@@ -43,14 +50,22 @@ package c64slop.c64
  * after BA falls read the real video matrix instead of `$FF`; the light pen
  * and the "sprite crunch" and other sprite DMA glitches are not emulated.
  */
-class Vic6569(
+class VicII(
     private val ram: ByteArray,
     charRom: ByteArray,
     private val colorRam: ByteArray,
+    val standard: VideoStandard = VideoStandard.PAL,
     /** The VIC-II's 16 KiB bank, 0-3, from CIA 2's port A. */
     private val bank: () -> Int,
 ) : IoDevice {
     private val chargen = charRom.copyOf()
+    private val cyclesPerLine = standard.cyclesPerLine
+    private val spritePointerCycle = if (standard == VideoStandard.PAL) PAL_SPRITE_POINTER_CYCLE else NTSC_SPRITE_POINTER_CYCLE
+
+    /** Which sprite is fetched in each cycle of the line, or -1. */
+    private val spriteFetchCycle = IntArray(cyclesPerLine + 1) { -1 }.also { table ->
+        spritePointerCycle.forEachIndexed { n, cycle -> table[cycle] = n }
+    }
 
     // Registers.
     val spriteX = IntArray(8)
@@ -70,7 +85,7 @@ class Vic6569(
     var rasterCompare = 0; private set
     val colors = IntArray(15) // $D020-$D02E: border, background 0-3, sprite multicolor 0-1, sprites 0-7
 
-    /** Current raster line, 0-311, and cycle within it, 1-63. */
+    /** Current raster line, 0-311 (0-262 on NTSC), and cycle within it, 1-63 (1-65). */
     var raster = 0; private set
     var cycle = 1; private set
 
@@ -188,11 +203,11 @@ class Vic6569(
     }
 
     private fun endOfCycle() {
-        if (cycle == 63) {
+        if (cycle == cyclesPerLine) {
             verticalBorderAtLineEnd()
             cycle = 1
             raster++
-            if (raster == LINES) {
+            if (raster == standard.lines) {
                 raster = 0
                 frames++
             }
@@ -248,7 +263,7 @@ class Vic6569(
 
     /** The p-access and three s-accesses for the sprite whose turn it is. */
     private fun fetchSprite() {
-        val n = SPRITE_FETCH[cycle]
+        val n = spriteFetchCycle[cycle]
         if (n < 0 || !spriteDma[n]) return
         val pointer = fetch(((memoryPointers and 0xF0) shl 6) or 0x3F8 or n)
         var data = 0
@@ -273,9 +288,9 @@ class Vic6569(
     private fun spriteBa(): Boolean {
         for (n in 0 until 8) {
             if (!spriteDma[n]) continue
-            val first = SPRITE_POINTER_CYCLE[n]
+            val first = spritePointerCycle[n]
             // BA is low from 3 cycles before the p-access until the second s-access cycle.
-            val sinceStart = (cycle - (first - 3) + 63) % 63
+            val sinceStart = (cycle - (first - 3) + cyclesPerLine) % cyclesPerLine
             if (sinceStart <= 4) return true
         }
         return false
@@ -393,7 +408,7 @@ class Vic6569(
      * and records collisions; [foreground] says the graphics there are foreground.
      */
     private fun spritePixel(px: Int, foreground: Boolean): Int {
-        val xCoordinate = if (px >= 100) px - 100 else px + 404
+        val xCoordinate = xCoordinate(px)
         var colour = -1
         var drawn = 0
         for (n in 0 until 8) {
@@ -433,6 +448,18 @@ class Vic6569(
         }
         if (drawn and (drawn - 1) != 0) collideSprites(drawn)
         return if (colour == -2) -1 else colour
+    }
+
+    /**
+     * The X coordinate at picture column [px]. Each line starts 100 pixels
+     * before X coordinate 0, at `$194` (PAL) or `$19C` (NTSC), where the 9-bit
+     * counter wraps; the 6567R8 then shows `$184-$18B` a second time, in
+     * cycle 63, to fill its 520 pixels.
+     */
+    fun xCoordinate(px: Int): Int = when {
+        px < 100 -> px + (if (standard == VideoStandard.PAL) 404 else 412)
+        standard == VideoStandard.PAL || px < 496 -> px - 100
+        else -> px - 108
     }
 
     private fun collideWithBackground(bits: Int) {
@@ -512,9 +539,9 @@ class Vic6569(
     val videoMatrixAddress: Int get() = ((bank() and 3) shl 14) or ((memoryPointers and 0xF0) shl 6)
 
     companion object {
-        const val WIDTH = 63 * 8
+        /** Picture size: the longer NTSC line by the taller PAL frame. */
+        const val WIDTH = 65 * 8
         const val HEIGHT = 312
-        const val LINES = 312
 
         const val IRQ_RASTER = 0x01
         const val IRQ_SPRITE_BACKGROUND = 0x02
@@ -527,13 +554,9 @@ class Vic6569(
         private const val CSEL = 0x08
         private const val MCM = 0x10
 
-        /** The cycle of each sprite's p-access (Bauer, the 6569 timing diagram). */
-        private val SPRITE_POINTER_CYCLE = intArrayOf(58, 60, 62, 1, 3, 5, 7, 9)
-
-        /** Which sprite is fetched in each cycle, 1-63, or -1. */
-        private val SPRITE_FETCH = IntArray(64) { -1 }.also { table ->
-            SPRITE_POINTER_CYCLE.forEachIndexed { n, cycle -> table[cycle] = n }
-        }
+        /** The cycle of each sprite's p-access (Bauer, the 6569 and 6567R8 timing diagrams). */
+        private val PAL_SPRITE_POINTER_CYCLE = intArrayOf(58, 60, 62, 1, 3, 5, 7, 9)
+        private val NTSC_SPRITE_POINTER_CYCLE = intArrayOf(60, 62, 64, 1, 3, 5, 7, 9)
 
         /**
          * The 16 colours as RGB: Philip "Pepto" Timmermann's *Colodore* palette,

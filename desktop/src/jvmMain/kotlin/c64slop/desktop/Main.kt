@@ -5,7 +5,8 @@ package c64slop.desktop
 
 import c64slop.c64.C64Machine
 import c64slop.c64.Typist
-import c64slop.c64.Vic6569
+import c64slop.c64.VicII
+import c64slop.c64.VideoStandard
 import c64slop.c64.load
 import c64slop.cpu.Debugger
 import c64slop.cpu.Disassembler
@@ -24,12 +25,14 @@ const val BOOT_FRAMES = 150
 
 const val USAGE = """Usage: c64slop [options]
   --roms DIR          Directory with kernal.rom, basic.rom, chargen.rom and dos1541.rom (default: built in)
-  --scale 1|2|3       Window size; 1 is 384 x 272 (default: 2)
+  --scale 1|2|3       Window size; 1 is 384 x 272, or 384 x 222 for NTSC (default: 2)
+  --ntsc              Start as an American NTSC C64 instead of a European PAL one
   --screenshot FILE   Run without a window, save a PNG of the picture, then exit
   --disassemble A-B   Run without a window, then print the machine code from hex address
                       A to B, as in --disassemble E5CD-E5FF
   --origin ADDR       Number the listing from hex ADDR, for code that is copied there to run
-  --frames N          50ths of a second to run before the screenshot or listing (default: 200)
+  --frames N          Frames to run before the screenshot or listing, 50 a second
+                      (60 for NTSC) (default: 200)
   --break ADDR        Stop at hex ADDR and open the debugger; repeat for more. Without
                       a window (with --disassemble), the run ends there instead and
                       the registers are printed before the listing
@@ -50,6 +53,8 @@ data class Options(
     /** Null means the ROMs built into the jar. */
     val romDirectory: File? = null,
     val scale: Int = 2,
+    /** PAL or NTSC; the Machine menu can switch. */
+    val standard: VideoStandard = VideoStandard.PAL,
     val screenshot: File? = null,
     /** Frames to run before the screenshot or the listing. */
     val screenshotFrames: Int = 200,
@@ -85,6 +90,7 @@ data class Options(
                     "--roms" -> options.copy(romDirectory = File(value()))
                     "--scale" -> options.copy(scale = value().toIntOrNull()?.takeIf { it in 1..3 }
                         ?: throw IllegalArgumentException("--scale must be 1, 2 or 3"))
+                    "--ntsc" -> options.copy(standard = VideoStandard.NTSC)
                     "--screenshot" -> options.copy(screenshot = File(value()))
                     "--frames" -> options.copy(screenshotFrames = value().toIntOrNull()?.takeIf { it > 0 }
                         ?: throw IllegalArgumentException("--frames must be a positive number"))
@@ -145,7 +151,7 @@ data class Options(
  * them from a directory instead.
  */
 class Roms(val kernal: ByteArray, val basic: ByteArray, val chargen: ByteArray, val dos: ByteArray?) {
-    fun newMachine() = C64Machine(kernal, basic, chargen, dos)
+    fun newMachine(standard: VideoStandard = VideoStandard.PAL) = C64Machine(kernal, basic, chargen, dos, standard)
 
     companion object {
         const val DOS = "dos1541.rom"
@@ -223,9 +229,9 @@ fun saveScreenshot(roms: Roms, options: Options, file: File) = saveScreenshot(ru
 
 /** Writes [machine]'s last frame to [file] as a PNG. */
 fun saveScreenshot(machine: C64Machine, file: File) {
-    val view = ScreenPanel.VIEW
+    val view = ScreenPanel.view(machine.standard)
     val image = BufferedImage(view.width, view.height, BufferedImage.TYPE_INT_RGB)
-    image.setRGB(0, 0, view.width, view.height, machine.vic.pixels, view.y * Vic6569.WIDTH + view.x, Vic6569.WIDTH)
+    image.setRGB(0, 0, view.width, view.height, machine.vic.pixels, view.y * VicII.WIDTH + view.x, VicII.WIDTH)
     file.absoluteFile.parentFile?.mkdirs()
     ImageIO.write(image, "png", file)
 }
@@ -242,8 +248,8 @@ fun disassemble(machine: C64Machine, range: IntRange, origin: Int = range.first)
 class HeadlessRun(val machine: C64Machine, val breakpoint: Int?)
 
 /**
- * Builds a machine and runs [Options.screenshotFrames] frames (50ths of a
- * second) as fast as possible, with the tape, disk, program and text from
+ * Builds a machine for [Options.standard] and runs [Options.screenshotFrames]
+ * frames (50ths of a second, or 60ths for NTSC) as fast as possible, with the tape, disk, program and text from
  * [options]. A tape plays only if the text starts it, with PLAY down. A source
  * given as the disk is built onto one first; with [Options.run], the commands
  * that load and run it are typed. Disk changes are not saved.
@@ -252,7 +258,7 @@ class HeadlessRun(val machine: C64Machine, val breakpoint: Int?)
  * execute one of them; the frame count is then the most it runs.
  */
 fun runHeadless(roms: Roms, options: Options): HeadlessRun {
-    val machine = roms.newMachine()
+    val machine = roms.newMachine(options.standard)
     options.tape?.let {
         machine.datasette.tape = TapeFile.load(it)
         machine.datasette.playDown = true

@@ -19,7 +19,7 @@ import kotlin.math.sin
  * and for the write-only registers the last value written, as the bus holds it.
  *
  * - **Oscillators.** A 24-bit accumulator adds the frequency every cycle, so
- *   the pitch is f × 985,248 / 2^24 Hz. Sawtooth is its top 12 bits; triangle
+ *   the pitch is f × φ2 / 2^24 Hz: about 4% higher on an NTSC machine. Sawtooth is its top 12 bits; triangle
  *   folds bit 23 over the next 12; pulse compares the top 12 bits with the
  *   width. Noise is a 23-bit shift register (taps 17 and 22), stepped as bit 19
  *   rises, and output from 8 of its bits. Sync resets an oscillator when the
@@ -45,7 +45,10 @@ import kotlin.math.sin
  *
  * [startSampling] resamples the output for the host, as [C64Machine] runs.
  */
-class Sid6581 : IoDevice {
+class Sid6581(
+    /** φ2 in Hz, which clocks the oscillators and the filter. */
+    private val clockHz: Int = VideoStandard.PAL.cyclesPerSecond,
+) : IoDevice {
     private val voices = Array(3) { Voice() }
 
     var cutoff = 0; private set
@@ -156,7 +159,7 @@ class Sid6581 : IoDevice {
 
     private fun updateFilter() {
         val frequency = 30f + cutoff * (12_000f - 30f) / 2047f
-        filterW = (2 * sin(PI * frequency / C64Clock.CYCLES_PER_SECOND)).toFloat()
+        filterW = (2 * sin(PI * frequency / clockHz)).toFloat()
         // Resonance 0-15 lowers the damping from 1/0.707 towards 1/1.7.
         val q = 0.707f + (resonanceRouting shr 4) * (1.7f - 0.707f) / 15f
         filterDamping = 1f / q
@@ -301,7 +304,7 @@ class Sid6581 : IoDevice {
      * samples are buffered; if the host does not drain them, newer ones are dropped.
      */
     fun startSampling(rate: Int, capacity: Int = rate / 5) {
-        require(rate in 1..C64Clock.CYCLES_PER_SECOND && capacity > 0)
+        require(rate in 1..clockHz && capacity > 0)
         sampleRate = rate
         samples = FloatArray(capacity)
         sampleCount = 0
@@ -325,8 +328,8 @@ class Sid6581 : IoDevice {
         levelSum += level
         levelCycles++
         phase += sampleRate
-        if (phase < C64Clock.CYCLES_PER_SECOND) return
-        phase -= C64Clock.CYCLES_PER_SECOND
+        if (phase < clockHz) return
+        phase -= clockHz
         val input = levelSum / levelCycles
         lastOutput = input - lastInput + DC_BLOCK * lastOutput
         lastInput = input
