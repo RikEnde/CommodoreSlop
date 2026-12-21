@@ -27,6 +27,35 @@ class VideoRomTest {
         (0 until 8).flatMap { y -> (0 until 8).map { x -> pixel(textX(column) + x, textY(row) + y) } }
 
     @Test
+    fun screenDrawnFromMemoryMatchesTheFrame() = withBootedMachine { machine ->
+        // Text, then a sprite, then a hi-res bitmap.
+        machine.type("FOR I=0 TO 62:POKE 832+I,255:NEXT:POKE 2040,13\n")
+        machine.type("POKE 53248,60:POKE 53249,80:POKE 53269,1\n")
+        val drawn = IntArray(VicII.WIDTH * VicII.HEIGHT)
+        for (step in 0..1) {
+            if (step == 1) machine.type("POKE 53272,24:POKE 53265,59\n")
+            // The KERNAL flashes the cursor between frames, so allow a few tries.
+            val matches = (1..60).any {
+                val frame = machine.vic.frames
+                while (machine.vic.frames == frame) machine.step()
+                machine.vic.drawScreenInto(drawn)
+                drawn.contentEquals(machine.vic.pixels)
+            }
+            assertTrue(matches, "step $step")
+        }
+        // Partway down a frame, it shows the whole screen as the registers have it now.
+        machine.type("POKE 53272,21:POKE 53265,27\n")
+        val frame = machine.vic.frames
+        while (machine.vic.raster < 100 || machine.vic.frames == frame) machine.step()
+        machine.bus.write(0xD021, 0)
+        val below = textY(22) * VicII.WIDTH + textX(20)
+        assertEquals(palette[6], machine.vic.pixels[below], "the picture below the raster is the last frame's")
+        machine.vic.drawScreenInto(drawn)
+        assertEquals(palette[0], drawn[below], "the new background below the raster")
+        assertEquals(palette[6], machine.vic.pixels[below], "and the machine's own picture is unchanged")
+    }
+
+    @Test
     fun bootScreenIsLightBlueOnBlue() = withBootedMachine { machine ->
         machine.savePicture(File(frames, "boot.png"))
         assertEquals(palette[14], machine.pixel(100, 150), "light blue border")

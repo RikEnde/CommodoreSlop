@@ -5,7 +5,7 @@
 package c64slop.debugger
 
 /**
- * What the debugger window asks of a running machine. Every method may be
+ * What a debugger window, or a server for an editor, asks of a running machine. Every method may be
  * called from any thread, and only asks: the machine carries it out on its own
  * thread, and the window learns the result from the next [DebugSnapshot].
  * [DebugSession.target] makes one for a machine.
@@ -38,7 +38,8 @@ interface DebugTarget {
     /**
      * Send snapshots to [receiver] from now on, on the machine's thread: one
      * straight away, then whenever the machine stops or something changes, and
-     * a few times a second while it runs. Null stops them.
+     * a few times a second while it runs. Closing the result stops them.
+     * There can be several receivers, such as the window and an editor.
      */
-    fun watch(receiver: ((DebugSnapshot) -> Unit)?)
+    fun watch(receiver: (DebugSnapshot) -> Unit): AutoCloseable
 }

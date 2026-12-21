@@ -81,6 +81,11 @@ class MediaFilesTest {
     fun parsesOptions() {
         assertEquals(VideoStandard.PAL, Options.parse(arrayOf()).standard)
         assertEquals(VideoStandard.NTSC, Options.parse(arrayOf("--ntsc")).standard)
+        assertEquals(4711, Options.parse(arrayOf("--debug-port", "4711")).debugPort)
+        assertNull(Options.parse(arrayOf()).debugPort)
+        assertFailsWith<IllegalArgumentException> { Options.parse(arrayOf("--debug-port", "70000")) }
+        assertFailsWith<IllegalArgumentException> { Options.parse(arrayOf("--debug-port", "0", "--screenshot", "x.png")) }
+        assertFailsWith<IllegalArgumentException> { Options.parse(arrayOf("--debug-port", "0", "--no-drive")) }
         val options = Options.parse(arrayOf("--scale", "3", "--joystick", "2", "--type", "LIST\\n", "--no-sound"))
         assertEquals(3, options.scale)
         assertEquals(2, options.joystickPort)

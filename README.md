@@ -37,6 +37,7 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--origin ADDR` | With `--disassemble`: number the listing from hex ADDR, for code that is copied there before it runs |
 | `--frames N` | Frames to run before the screenshot or listing, 50 a second (60 for NTSC) (default: 200); a load from disk needs about 4000 |
 | `--break ADDR` | Stop at hex ADDR and open the debugger; repeat for more. Without a window (with `--disassemble`), the run ends there instead and the registers are printed before the listing |
+| `--debug-port N` | Let an editor debug `.asm` sources over the Debug Adapter Protocol on port N of this computer; 0 picks a free one. See [Debugging in IntelliJ and other editors](#debugging-in-intellij-and-other-editors) |
 | `--tape FILE` | Put a TAP cassette image in the datasette |
 | `--disk FILE` | Put a D64 disk image in the 1541, drive 8; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a disk first |
 | `--run FILE` | Put FILE in the drive as `--disk` does, then load and run its program: a source's, or a D64's first |
@@ -102,8 +103,10 @@ Step Over waits for a JSR to return to the next instruction. A routine that
 reads data placed after its JSR returns past that data instead, so Step Over
 runs on to the next breakpoint; use Step Into, then Step Out, for those.
 
-Stepping can stop in the middle of a frame; the screen shows the last whole
-frame until the machine finishes the next one. Lines above the PC are found by
+Stepping can stop in the middle of a frame; the screen then shows the whole of
+screen memory as it is at that moment, drawn with the VIC-II's registers as they
+are, so what the program has just printed shows. Raster splits partway down the
+screen don't show until it runs on. Lines above the PC are found by
 decoding forwards from a little way back, so after data they may be wrong; the
 lines from the PC on are always right.
 
@@ -116,6 +119,60 @@ first character the KERNAL prints, `$93` to clear the screen:
 Breakpoint at FFD2: PC=FFD2 A=93 X=38 Y=00 SP=F5 P=A1 Nv-bdizC
 FFD2  6C 26 03  JMP ($0326)
 ```
+
+### Debugging in IntelliJ and other editors
+
+With `--debug-port`, an editor that speaks the
+[Debug Adapter Protocol](https://microsoft.github.io/debug-adapter-protocol/)
+can debug an `.asm` source on the C64: breakpoints in the source, stepping by
+line, and the registers, labels and constants when it stops. It works as in
+Elkslop and Beebslop.
+
+To set up IntelliJ, once:
+
+1. Install the LSP4IJ plugin (0.31 or later).
+2. In Settings | Build, Execution, Deployment | Debugger | Debug Adapter
+   Protocol, add a debug adapter named `C64slop`. On its Server tab:
+   - Command: `./run.sh --debug-port 0` (0 picks any free port)
+   - Log pattern before proceeding:
+     `DAP server listening at: ${address}:${port}`
+3. On its Mappings tab, add the file name pattern `*.asm`, with language id
+   `6502`. Without it, IntelliJ doesn't allow breakpoints in the source.
+4. Add a run configuration of the type Debug Adapter Protocol that uses the
+   `C64slop` adapter. On its Configuration tab:
+   - Working directory: the root of this project
+   - File: the source to debug, such as `programs/greeting.asm`
+   - Debug Mode: Launch
+   - DAP parameters: `{"type": "c64slop", "request": "launch", "program": "${file}"}`
+
+Then click in the gutter of the source to set a breakpoint, and debug that
+configuration. It starts C64slop, builds the source, and runs it as `--run`
+does, with its disk in the drive. To save the 1541's ten seconds or so, the
+program goes straight into memory, where `LOAD"NAME",8,1` would put it, and
+`SYS` starts it. IntelliJ's Console shows C64slop's own messages; what the
+program prints is on the C64's screen. IntelliJ keeps run configurations in
+`.run/`, which git ignores.
+
+Other editors can start `./run.sh --debug-port 4711`, wait for the
+`DAP server listening` line, connect to that port and send a `launch`
+request with the source as `program`, and `"stopOnEntry": true` to stop at its
+first instruction. The server listens on this computer only, for one editor at
+a time.
+
+There is no VS Code support yet. VS Code speaks the protocol, but it only
+debugs with debugger types that an installed extension provides, and has no
+built-in way to set up another server by hand, as LSP4IJ has. C64slop would
+need a small extension that names the debugger, starts or connects to it, and
+allows breakpoints in `.asm` files. It would be kept outside this repository,
+which has no editor-specific files.
+
+A step runs the whole source line. Calls to code without source, such as the
+KERNAL, are stepped over, and interrupts run unseen. The 6502 keeps no record of
+calls, so the call stack is a guess from the return addresses on the stack.
+Evaluate takes a register, a label, a constant or an address such as `$C010`.
+Breakpoints are addresses, so they also stop other code that runs there. BASIC
+programs can't be debugged this way, and registers and memory can't be changed.
+The debugger window can be open at the same time, and shows the same stops.
 
 ### Keyboard
 
@@ -269,9 +326,10 @@ The emulation core lives in `commonMain` source sets and depends only on the
 common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux and
 Windows targets. Loading ROM files lives in `jvmTest`. Only the JVM tests have
 been run so far. The `desktop` front end and the `debugger` window are JVM-only,
-because they use Swing. The `devkit` is a host tool: its tokeniser, assembler
-and disk writer are common Kotlin, but it declares only a JVM target, where its
-command line reads and writes files.
+because they use Swing, and so is the `dap` server, which uses sockets and
+threads. The `devkit` is a host tool: its tokeniser, assembler and disk writer
+are common Kotlin, but it declares only a JVM target, where its command line
+reads and writes files.
 
 ## Build and test
 
@@ -279,7 +337,7 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :devkit:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :desktop:jvmTest
 ```
 
 Tests use checked-in fixtures and ROMs; they download nothing.
@@ -396,7 +454,9 @@ every name in the jump table against the KERNAL ROM.
 
 `debugger/src/jvmMain/kotlin/c64slop/debugger` is Elkslop's Swing debugger for
 any 6502 machine, as Beebslop has it, unchanged apart from its package. It
-depends on `cpu` and nothing else.
+depends on `cpu` and nothing else. Several watchers can follow one machine, such
+as the window and an editor through the `dap` module, and each snapshot says
+what kind of stop it was (`DebugStop`).
 
 - `DebugSession.kt`: the machine's half, used only on the emulation thread. It
   owns the `cpu` module's `Debugger`, says in words why the machine stopped, and
@@ -409,7 +469,8 @@ depends on `cpu` and nothing else.
   thread run on the machine's thread.
 - `DebugSnapshot.kt`: the machine as the window shows it.
 - `DebuggerWindow.kt`: the window. It draws only from snapshots and sends
-  requests through its `DebugTarget`. The machine passes in a title, names for
+  requests through its `DebugTarget`, as an editor's server (`dap`) can at the
+  same time. The machine passes in a title, names for
   addresses (`C64Labels`), and a hook for the frame (C64slop sets its icon there).
 
 The desktop `Emulator` runs frames through `Emulator.runFrame`, which asks the
@@ -417,6 +478,24 @@ session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so held keys, typing and
 RESTORE aren't repeated. The module's tests drive a session with a bare
 `Cpu6502` on RAM and a fake command queue.
+
+## DAP module
+
+`dap/src/jvmMain/kotlin/c64slop/dap` is a Debug Adapter Protocol server for any
+machine with a `DebugTarget`. It depends on `debugger` and nothing else. It is
+Elkslop's and Beebslop's, with only its package, its name in messages and its
+hex (`$C000` instead of `&2000`) changed.
+
+- `DapServer.kt`: listens on 127.0.0.1, for one editor at a time. It refuses
+  anything but the protocol's own headers, so a web page can't send it requests.
+- `DapSession.kt`: answers the editor's requests and turns snapshots into its
+  events, on a thread of its own.
+- `DapHost.kt`: what the emulator provides: building and running a source, and
+  its line table. C64slop's is `EditorHost.kt` in `desktop`.
+- `Json.kt`: a small JSON reader and writer.
+
+`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+the real ROMs.
 
 ## Devkit module
 
@@ -439,7 +518,8 @@ table, and nothing else.
   syntax of C64 listings: labels at the start of a line, `$` hex, `%` binary,
   `* =` for where code goes, `#<label` and `#>label`, `.byte`, `.word` and
   `.text`, and `;` comments. It looks up opcodes in the `cpu` module's
-  `Opcodes`, the same table the CPU and the disassembler use.
+  `Opcodes`, the same table the CPU and the disassembler use. An `Assembly` also
+  has the source line of each instruction, for debuggers.
 - `PrgFile.kt`, `D64Writer.kt`: program files as the 1541 stores them, written
   onto a D64 as the DOS lays them out: BAM, directory, and chains of sectors.
 - `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command

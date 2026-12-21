@@ -7,6 +7,7 @@ package c64slop.debugger
 import c64slop.cpu.Cpu6502
 import c64slop.cpu.Debugger
 import c64slop.cpu.StepKind
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * The machine's half of the debugger: it owns the [Debugger], decides when to
@@ -37,8 +38,11 @@ class DebugSession(
     /** Breakpoints and stepping. Change it only on the machine's thread. */
     val debugger = Debugger(peek)
 
-    @Volatile private var receiver: ((DebugSnapshot) -> Unit)? = null
+    private class Watcher(val receive: (DebugSnapshot) -> Unit)
+
+    private val watchers = CopyOnWriteArrayList<Watcher>()
     private var stopReason: String? = null
+    private var stop: DebugStop? = null
     private var snapshotDue = false
     private var ticksSinceSnapshot = 0
 
@@ -60,9 +64,11 @@ class DebugSession(
             override fun toggleBreakpoint(address: Int) = change { debugger.toggleBreakpoint(address) }
             override fun setBreakpoint(address: Int, on: Boolean) = change { debugger.setBreakpoint(address, on) }
             override fun clearBreakpoints() = change { debugger.clearBreakpoints() }
-            override fun watch(receiver: ((DebugSnapshot) -> Unit)?) {
-                this@DebugSession.receiver = receiver
-                if (receiver != null) post { snapshotDue = true }
+            override fun watch(receiver: (DebugSnapshot) -> Unit): AutoCloseable {
+                val watcher = Watcher(receiver)
+                watchers += watcher
+                post { snapshotDue = true }
+                return AutoCloseable { watchers -= watcher }
             }
 
             private fun resume(command: () -> Unit) = post {
@@ -84,6 +90,11 @@ class DebugSession(
     fun shouldStop(cpu: Cpu6502): Boolean {
         if (!debugger.active || !debugger.shouldStop(cpu)) return false
         val pc = cpu.programCounter
+        stop = when (debugger.stopReason) {
+            Debugger.StopReason.BREAKPOINT -> DebugStop.BREAKPOINT
+            Debugger.StopReason.RUN_TO -> DebugStop.RUN_TO
+            else -> DebugStop.STEP
+        }
         stopReason = when (debugger.stopReason) {
             Debugger.StopReason.BREAKPOINT -> "Breakpoint at $%04X".format(pc)
             Debugger.StopReason.RUN_TO -> "Ran to $%04X".format(pc)
@@ -103,12 +114,16 @@ class DebugSession(
     /** The machine stopped for its own reason, such as a JAM opcode; [reason] says it for the window. */
     fun stopped(reason: String) {
         stopReason = reason
+        stop = DebugStop.ERROR
         snapshotDue = true
     }
 
     /** Call when the machine pauses or runs again, for any reason. */
     fun pausedChanged(paused: Boolean) {
-        if (!paused) stopReason = null
+        if (!paused) {
+            stopReason = null
+            stop = null
+        }
         snapshotDue = true
     }
 
@@ -117,8 +132,8 @@ class DebugSession(
         if (!snapshotDue && (paused || ++ticksSinceSnapshot < framesPerSnapshot)) return
         snapshotDue = false
         ticksSinceSnapshot = 0
-        val receiver = receiver ?: return
-        receiver(DebugSnapshot(
+        if (watchers.isEmpty()) return
+        val snapshot = DebugSnapshot(
             state = cpu.state(),
             lastStep = cpu.lastStep,
             halted = cpu.halted,
@@ -128,6 +143,8 @@ class DebugSession(
             breakpoints = debugger.breakpoints,
             paused = paused,
             stopReason = if (paused) stopReason ?: "Paused" else null,
-        ))
+            stop = if (paused) stop ?: DebugStop.PAUSE else null,
+        )
+        for (watcher in watchers) watcher.receive(snapshot)
     }
 }

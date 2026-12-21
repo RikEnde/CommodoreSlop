@@ -9,6 +9,7 @@ import c64slop.c64.KeyboardMatrix.Key
 import c64slop.c64.Tape
 import c64slop.c64.C64Labels
 import c64slop.c64.VideoStandard
+import c64slop.dap.DapServer
 import c64slop.debugger.DebuggerWindow
 import java.awt.BorderLayout
 import java.awt.FileDialog
@@ -99,6 +100,30 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             insertDisk(file)?.let { emulator.typeCommands(it.runCommand, delayFrames = BOOT_FRAMES) }
         }
         emulator.start()
+        options.debugPort?.let { startDebugServer(it) }
+    }
+
+    /** Waits for an editor, and says where on standard output, which tells the editor that it can connect. */
+    private fun startDebugServer(port: Int) {
+        val host = EditorHost(
+            emulator,
+            inserted = { source ->
+                SwingUtilities.invokeLater {
+                    diskName = source.name
+                    writeProtectItem.isSelected = false
+                    updateTitle()
+                }
+            },
+            close = { SwingUtilities.invokeLater { frame.dispose() } },
+        )
+        try {
+            val server = DapServer(port, host)
+            server.start()
+            println("DAP server listening at: 127.0.0.1:${server.port}")
+        } catch (e: IOException) {
+            System.err.println("Couldn't listen on port $port: ${e.message}")
+            JOptionPane.showMessageDialog(frame, "Couldn't listen for an editor on port $port:\n${e.message}", "C64slop", JOptionPane.ERROR_MESSAGE)
+        }
     }
 
     override fun frameReady(frameCount: Long) = screen.repaint()

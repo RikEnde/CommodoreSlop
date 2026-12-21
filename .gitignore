@@ -55,3 +55,6 @@ roms/*
 !roms/chargen.rom
 !roms/kernal.rom
 !roms/dos1541.rom
+
+# IntelliJ run configurations, such as the Debug Adapter Protocol ones.
+/.run/

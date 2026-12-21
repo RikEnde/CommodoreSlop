@@ -7,6 +7,9 @@ package c64slop.debugger
 import c64slop.cpu.CpuState
 import c64slop.cpu.StepKind
 
+/** What stopped the machine. */
+enum class DebugStop { BREAKPOINT, STEP, RUN_TO, PAUSE, ERROR }
+
 /**
  * The machine as the debugger window shows it, copied on the emulation thread
  * so the window can read it at leisure without touching the live machine.
@@ -26,6 +29,8 @@ class DebugSnapshot(
     val paused: Boolean,
     /** Why the machine is stopped, or null while it runs. */
     val stopReason: String?,
+    /** The kind of stop [stopReason] describes, or null while it runs. */
+    val stop: DebugStop? = null,
 ) {
     fun peek(address: Int): Int = memory[address and 0xFFFF]
 }

@@ -15,6 +15,11 @@ PrgFile.kt, SourceError.kt, Devkit.kt), their tests and build file, and
 cpu/.../Opcodes.kt, copied. So are desktop/.../Floppy.kt (from Cassette.kt),
 DevkitOnMachineTest.kt, the --run option and programs/README.md.
 
+The dap module comes from Elkslop too, under the same license, with only its
+package, name and hex notation changed. So do desktop/.../EditorHost.kt
+(adapted to load from disk), SoundFade.kt, EditorDebugTest.kt,
+SoundFadeTest.kt, and the --debug-port option.
+
 The app icon (desktop/.../AppIcon.kt) draws Commodore's C= logo, a trademark
 of its owner. C64slop is not affiliated with or endorsed by its owner.
 
