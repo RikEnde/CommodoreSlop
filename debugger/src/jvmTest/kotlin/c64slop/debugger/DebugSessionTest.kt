@@ -60,14 +60,27 @@ class DebugSessionTest {
     fun snapshotsOnlyWhileWatched() {
         loop(4)
         assertTrue(snapshots.isEmpty())
-        target.watch { snapshots += it }
+        val watch = target.watch { snapshots += it }
         loop()
         assertEquals(1, snapshots.size, "one straight away")
         loop(4)
         assertEquals(3, snapshots.size, "then every other frame while running")
-        target.watch(null)
+        watch.close()
         loop(4)
         assertEquals(3, snapshots.size)
+    }
+
+    @Test
+    fun severalWatchersGetTheSameSnapshots() {
+        val others = mutableListOf<DebugSnapshot>()
+        val first = target.watch { snapshots += it }
+        target.watch { others += it }
+        loop()
+        first.close()
+        target.debugPause()
+        loop()
+        assertEquals(1, snapshots.size)
+        assertEquals(DebugStop.PAUSE, others.last().stop)
     }
 
     @Test
@@ -79,6 +92,7 @@ class DebugSessionTest {
         val last = snapshots.last()
         assertTrue(last.paused)
         assertEquals("Breakpoint at \$3000", last.stopReason)
+        assertEquals(DebugStop.BREAKPOINT, last.stop)
         assertEquals(0x3000, last.state.programCounter)
         assertEquals(listOf(0x3000), last.breakpoints)
         assertEquals(0xC8, last.peek(0x3000))

@@ -535,6 +535,24 @@ class VicII(
         }
     }
 
+    /**
+     * Draws a whole frame of memory as it is now into [destination] ([WIDTH]
+     * by [HEIGHT] pixels), for a machine stopped partway through a frame, whose
+     * [pixels] are new above the raster and old below. A second VIC-II with
+     * these registers draws it, so this one, and the machine, don't change. It
+     * uses the present registers for the whole picture, so raster tricks partway
+     * down the frame don't show.
+     */
+    fun drawScreenInto(destination: IntArray) {
+        require(destination.size >= WIDTH * HEIGHT)
+        val copy = VicII(ram, chargen, colorRam, standard, bank)
+        // In order, so $D010's high X bits follow the low bytes. Writing the
+        // read-only and interrupt registers does nothing that shows.
+        for (register in 0x00..0x2E) copy.write(register, peek(register))
+        repeat(standard.cyclesPerFrame) { copy.tick() }
+        copy.pixels.copyInto(destination)
+    }
+
     /** The address of the video matrix as the CPU sees it: bank and `$D018` bits 4-7. */
     val videoMatrixAddress: Int get() = ((bank() and 3) shl 14) or ((memoryPointers and 0xF0) shl 6)
 

@@ -8,11 +8,26 @@ import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.SourceDataLine
 
-/** 16-bit mono PCM output. [write] blocks when the device buffer is full. Copied from Beebslop. */
-class AudioOutput private constructor(private val line: SourceDataLine) {
+/** 16-bit mono PCM output. [write] blocks when the device buffer is full. */
+class AudioOutput private constructor(private val line: SourceDataLine, sampleRate: Int) {
     private var bytes = ByteArray(0)
+    private val fade = SoundFade(delay = sampleRate / 50, ramp = sampleRate / 200)
+    private var volume = 0f
 
+    /** Plays the first [count] of [samples], which it may change. */
     fun write(samples: FloatArray, count: Int, volume: Float) {
+        this.volume = volume
+        fade.apply(samples, count)
+        send(samples, count)
+    }
+
+    /** No more sound for now: ends it without a click. Does nothing when called again. */
+    fun rest() {
+        val end = fade.rest()
+        if (end.isNotEmpty()) send(end, end.size)
+    }
+
+    private fun send(samples: FloatArray, count: Int) {
         if (bytes.size < count * 2) bytes = ByteArray(count * 2)
         for (i in 0 until count) {
             val value = (samples[i] * volume * Short.MAX_VALUE).toInt().coerceIn(-32768, 32767)
@@ -35,7 +50,7 @@ class AudioOutput private constructor(private val line: SourceDataLine) {
             val line = AudioSystem.getSourceDataLine(format)
             line.open(format, bufferSamples * 2)
             line.start()
-            AudioOutput(line)
+            AudioOutput(line, sampleRate)
         } catch (e: Exception) {
             System.err.println("Sound disabled: ${e.message}")
             null

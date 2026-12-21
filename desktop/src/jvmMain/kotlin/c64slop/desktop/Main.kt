@@ -36,7 +36,9 @@ const val USAGE = """Usage: c64slop [options]
   --break ADDR        Stop at hex ADDR and open the debugger; repeat for more. Without
                       a window (with --disassemble), the run ends there instead and
                       the registers are printed before the listing
-  --tape FILE         Put a TAP cassette image in the datasette
+  --debug-port N      Let an editor debug .asm sources over the Debug Adapter Protocol
+                      on port N of this computer; 0 picks a free one
+  --tape FILE        Put a TAP cassette image in the datasette
   --disk FILE         Put a D64 disk image in the 1541, drive 8; a BASIC (.bas) or
                       assembler (.asm) source is built onto a disk first
   --run FILE          Put FILE in the drive as --disk does, then load and run its
@@ -64,6 +66,8 @@ data class Options(
     val origin: Int? = null,
     /** Breakpoints to set before the machine starts. */
     val breakpoints: List<Int> = emptyList(),
+    /** Where an editor can connect to debug programs, or null. */
+    val debugPort: Int? = null,
     val logKeys: Boolean = false,
     val sound: Boolean = true,
     val tape: File? = null,
@@ -97,6 +101,8 @@ data class Options(
                     "--disassemble" -> options.copy(disassemble = parseRange(value()))
                     "--origin" -> options.copy(origin = address(value())
                         ?: throw IllegalArgumentException("--origin needs a hex address, as in 014E"))
+                    "--debug-port" -> options.copy(debugPort = value().toIntOrNull()?.takeIf { it in 0..0xFFFF }
+                        ?: throw IllegalArgumentException("--debug-port must be from 0 to 65535"))
                     "--break" -> options.copy(breakpoints = options.breakpoints + (address(value())
                         ?: throw IllegalArgumentException("--break needs a hex address, as in FFD2")))
                     "--log-keys" ->options.copy(logKeys = true)
@@ -119,6 +125,12 @@ data class Options(
             }
             if (options.run != null && (options.disk != null || options.typeText != null || options.program != null)) {
                 throw IllegalArgumentException("--run puts in its own disk and types its own command: no --disk, --type or --prg with it")
+            }
+            if (options.debugPort != null && (options.disassemble != null || options.screenshot != null)) {
+                throw IllegalArgumentException("--debug-port needs the window: no --disassemble or --screenshot with it")
+            }
+            if (options.debugPort != null && !options.drive) {
+                throw IllegalArgumentException("--debug-port puts the program on a disk: no --no-drive with it")
             }
             if (options.origin != null && options.disassemble == null) {
                 throw IllegalArgumentException("--origin only goes with --disassemble")
@@ -328,9 +340,14 @@ fun main(args: Array<String>) {
         }
         exitProcess(1)
     }
-    if (roms.dos == null && (options.disk != null || options.run != null)) {
+    if (roms.dos == null && (options.disk != null || options.run != null || options.debugPort != null)) {
         val where = options.romDirectory?.let { "put dos1541.rom in ${it.path}" } ?: "this build has no dos1541.rom"
-        System.err.println("${if (options.run != null) "--run" else "--disk"} needs the 1541: $where, and don't pass --no-drive.")
+        val option = when {
+            options.run != null -> "--run"
+            options.disk != null -> "--disk"
+            else -> "--debug-port"
+        }
+        System.err.println("$option needs the 1541: $where, and don't pass --no-drive.")
         exitProcess(2)
     }
     if (options.screenshot != null || options.disassemble != null) {
