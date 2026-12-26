@@ -9,7 +9,7 @@ import kotlin.test.assertTrue
 
 /**
  * Saves BASIC programs to tape and loads them back through the real KERNAL's
- * cassette routines. Skips without the ROMs.
+ * cassette routines.
  */
 class CassetteRomTest {
     /** Wait for a row containing [text], below the last row containing [after] if given. */
@@ -23,13 +23,12 @@ class CassetteRomTest {
         error("No \"$text\" after $seconds s:\n" + screenLines().joinToString("\n"))
     }
 
-    private fun saveProgram(): Tape? {
-        var tape: Tape? = null
+    private fun saveProgram(): Tape {
+        val blank = Tape.blank()
         withBootedMachine { machine ->
             machine.type("10 PRINT \"SAVED ON TAPE\"\n20 GOTO 10\n")
             machine.type("SAVE \"HELLO\"\n")
             machine.waitFor("PRESS RECORD & PLAY ON TAPE", 2)
-            val blank = Tape.blank()
             machine.datasette.tape = blank
             machine.datasette.recordDown = true
             machine.waitFor("SAVING HELLO", 5)
@@ -38,13 +37,12 @@ class CassetteRomTest {
             machine.waitFor("READY.", 120, after = "SAVING HELLO")
             assertTrue(!machine.datasette.motorRunning, "and stops afterwards")
             machine.datasette.recordDown = false
-            tape = blank
         }
-        return tape
+        return blank
     }
 
-    private fun loadProgram(tape: Tape): C64Machine? {
-        var loaded: C64Machine? = null
+    private fun loadProgram(tape: Tape): C64Machine {
+        lateinit var loaded: C64Machine
         withBootedMachine { machine ->
             tape.rewind()
             machine.datasette.tape = tape
@@ -62,12 +60,12 @@ class CassetteRomTest {
 
     @Test
     fun savesAndLoadsAProgram() {
-        val tape = saveProgram() ?: return
+        val tape = saveProgram()
         assertTrue(tape.length > 10_000, "${tape.length} pulses recorded")
         // Through a TAP image and back.
         val copy = Tape.parse(tape.toTap())
         assertEquals(tape.length, copy.length)
-        val machine = loadProgram(copy) ?: return
+        val machine = loadProgram(copy)
         machine.type("LIST\n")
         val screen = machine.screenLines()
         val text = screen.joinToString("\n")

@@ -4,6 +4,8 @@
 package c64slop.c64
 
 import c64slop.cpu.Cpu6502
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
 
 /**
  * One Commodore 64, PAL or NTSC as [standard] says, as just switched on. The
@@ -127,6 +129,79 @@ class C64Machine(
     fun runForSeconds(seconds: Double) = runForCycles((seconds * standard.cyclesPerSecond).toLong())
 
     /**
+     * The machine's state: CPU, all the RAM, every chip, and the 1541 if there
+     * is one, enough for [restoreState] on a machine like this one to carry on
+     * exactly here. The ROMs and the media (tape and disk) are not in it:
+     * [C64Snapshot] keeps the media. Keys and joysticks held now, and SHIFT
+     * LOCK, are not kept, as they are the host's. Call [finishDiskWrite] first
+     * if the disk is to be read from its image again.
+     */
+    fun saveState(): ByteArray {
+        val out = StateWriter()
+        out.string(standard.name)
+        out.boolean(drive != null)
+        cpu.saveState(out)
+        out.bytes(ram)
+        out.bytes(colorRam)
+        out.long(clock.cycles)
+        port.save(out)
+        vic.save(out)
+        sid.save(out)
+        cia1.save(out)
+        cia2.save(out)
+        datasette.save(out)
+        drive?.save(out)
+        out.boolean(nmiLine)
+        out.int(mainsPhase)
+        out.long(driveLag)
+        return out.toByteArray()
+    }
+
+    /**
+     * Carries on from [state], which [saveState] made on a machine like this
+     * one. The media must already be in.
+     * @throws IllegalArgumentException if [state] is from a machine of the other
+     * standard, or with a drive where this one has none or the reverse, or
+     * damaged; the machine is then in no fit state to run.
+     */
+    fun restoreState(state: ByteArray) {
+        val input = StateReader(state)
+        val saved = input.string()
+        require(saved == standard.name) { "The saved state is for a $saved C64, not ${standard.name}" }
+        val savedDrive = input.boolean()
+        require(savedDrive == (drive != null)) {
+            if (savedDrive) "The saved state is for a C64 with a 1541" else "The saved state is for a C64 without a 1541"
+        }
+        cpu.restoreState(input)
+        input.bytesInto(ram)
+        input.bytesInto(colorRam)
+        clock.restore(input.long())
+        port.restore(input)
+        vic.restore(input)
+        sid.restore(input)
+        cia1.restore(input)
+        cia2.restore(input)
+        serialBus.drive(cia2.drivenA)
+        datasette.restore(input)
+        drive?.restore(input)
+        nmiLine = input.boolean()
+        mainsPhase = input.int(0 until clockHz)
+        driveLag = input.long()
+        // Within an instruction or so of level; far off, tick() would run the drive on for ever.
+        require(driveLag in -MAX_DRIVE_LAG..MAX_DRIVE_LAG && input.atEnd) { "The save state is damaged" }
+    }
+
+    /**
+     * Runs on until the 1541 isn't writing, for at most [limitCycles], so that
+     * no sector on the disk is half written.
+     */
+    fun finishDiskWrite(limitCycles: Int = 2 * clockHz) {
+        val drive = drive ?: return
+        val start = clock.cycles
+        while (drive.writing && clock.cycles - start < limitCycles) step()
+    }
+
+    /**
      * The text screen: 25 rows of 40 characters from the video matrix the
      * VIC-II is showing, as ASCII. Screen codes are taken in the power-on
      * character set; reverse video is ignored, and graphics characters show
@@ -161,6 +236,9 @@ class C64Machine(
     }
 
     companion object {
+        /** The most [driveLag] is in a save state: 100 cycles either way. */
+        private const val MAX_DRIVE_LAG = 100L * 1_100_000
+
         /** A screen code, 0-127, as ASCII; `@` is 0, letters 1-26, and 32-63 match ASCII. */
         fun screenCodeToChar(code: Int): Char = when (code) {
             0 -> '@'

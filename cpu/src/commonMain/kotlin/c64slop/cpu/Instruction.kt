@@ -53,9 +53,3 @@ internal data class Instruction(
     val mode: AddressingMode,
     val documented: Boolean = true,
 )
-
-/** Thrown only by a CPU in strict mode, which rejects undocumented opcodes. */
-class UndocumentedOpcodeException(val opcode: Int, val address: Int) : IllegalStateException(
-    "Undocumented NMOS 6502 opcode 0x${opcode.toString(16).padStart(2, '0')} " +
-        "at 0x${address.toString(16).padStart(4, '0')}",
-)

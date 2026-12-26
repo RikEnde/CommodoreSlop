@@ -5,6 +5,8 @@ package c64slop.c64
 
 import c64slop.cpu.Cpu6502
 import c64slop.cpu.MemoryBus
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
 
 /**
  * A Commodore 1541 disk drive, device [deviceNumber] on the [serialBus]: a
@@ -178,6 +180,47 @@ class Drive1541(rom: ByteArray, private val serialBus: SerialBus, val deviceNumb
         via1.reset()
         via2.reset()
         cpu.reset()
+    }
+
+    /** The head is writing. */
+    internal val writing: Boolean get() = motorOn && !via2.cb2Output
+
+    /** The drive's computer and its mechanism; the [disk] is saved apart. */
+    internal fun save(out: StateWriter) {
+        cpu.saveState(out)
+        out.bytes(ram)
+        via1.save(out)
+        via2.save(out)
+        out.long(cycles)
+        for (value in intArrayOf(halfTrack, position, stepperPhase, zone, writeByte, readLatch, lastByte, byteCycles, sensorBlockedCycles)) {
+            out.int(value)
+        }
+        for (value in booleanArrayOf(dataOut, clkOut, atnAcknowledge, motorOn, ledOn, sync, byteReadyPulse)) out.boolean(value)
+    }
+
+    /** Puts back what [save] wrote. The [disk] must be in already: putting one in blocks the sensor. */
+    internal fun restore(input: StateReader) {
+        cpu.restoreState(input)
+        input.bytesInto(ram)
+        via1.restore(input)
+        via2.restore(input)
+        cycles = input.long()
+        halfTrack = input.int(0..2 * Disk.MAX_TRACKS - 1)
+        position = input.int(0..0xFFFF)
+        stepperPhase = input.int(0..3)
+        zone = input.int(0..3)
+        writeByte = input.int(0..0xFF)
+        readLatch = input.int(0..0xFF)
+        lastByte = input.int(0..0xFF)
+        byteCycles = input.int(0..32)
+        sensorBlockedCycles = input.int(0..DISK_CHANGE_CYCLES)
+        dataOut = input.boolean()
+        clkOut = input.boolean()
+        atnAcknowledge = input.boolean()
+        motorOn = input.boolean()
+        ledOn = input.boolean()
+        sync = input.boolean()
+        byteReadyPulse = input.boolean()
     }
 
     /** Runs one instruction or interrupt; returns its cycles. */

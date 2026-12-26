@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /**
  * The VIC-II, the C64's video chip, run one cycle at a time, 8 pixels a cycle:
  * the PAL 6569, with 63 cycles a line and 312 lines a frame, or the NTSC
@@ -135,6 +138,70 @@ class VicII(
     private val spriteShifting = BooleanArray(8)
     private val spriteOffset = IntArray(8)
     private var spritesActive = 0
+
+    /**
+     * The registers, and where the picture is up to. The picture itself is left
+     * out: it is drawn again within a frame of [restore].
+     */
+    internal fun save(out: StateWriter) {
+        for (value in intArrayOf(
+            control1, control2, memoryPointers, spriteEnable, spriteYExpand, spritePriority, spriteMulticolor, spriteXExpand,
+            spriteSpriteCollision, spriteBackgroundCollision, interruptFlags, interruptMask, rasterCompare,
+            raster, cycle, lastFetch, vc, vcBase, rc, vmli, spritesActive,
+        )) out.int(value)
+        out.long(frames)
+        for (value in booleanArrayOf(baLow, displayState, badLinesEnabled, rasterMatched, mainBorder, verticalBorder)) out.boolean(value)
+        for (values in arrayOf(
+            spriteX, spriteY, colors, matrixChars, matrixColors, lineChars, lineColors, lineData, mc, mcBase, spriteData, spriteOffset,
+        )) out.ints(values)
+        for (values in arrayOf(spriteDma, spriteDisplay, spriteExpandFlop, spriteFetched, spriteArmed, spriteShifting)) out.booleans(values)
+    }
+
+    internal fun restore(input: StateReader) {
+        control1 = input.int(0..0x7F)
+        control2 = input.int(0..0x3F)
+        memoryPointers = input.int(0..0xFE)
+        spriteEnable = input.int(0..0xFF)
+        spriteYExpand = input.int(0..0xFF)
+        spritePriority = input.int(0..0xFF)
+        spriteMulticolor = input.int(0..0xFF)
+        spriteXExpand = input.int(0..0xFF)
+        spriteSpriteCollision = input.int(0..0xFF)
+        spriteBackgroundCollision = input.int(0..0xFF)
+        interruptFlags = input.int(0..0x0F)
+        interruptMask = input.int(0..0x0F)
+        rasterCompare = input.int(0..0x1FF)
+        raster = input.int(0 until standard.lines)
+        cycle = input.int(1..cyclesPerLine)
+        lastFetch = input.int(0..0xFF)
+        vc = input.int(0..0x3FF)
+        vcBase = input.int(0..0x3FF)
+        rc = input.int(0..7)
+        vmli = input.int(0..40)
+        spritesActive = input.int(0..0xFF)
+        frames = input.long()
+        baLow = input.boolean()
+        displayState = input.boolean()
+        badLinesEnabled = input.boolean()
+        rasterMatched = input.boolean()
+        mainBorder = input.boolean()
+        verticalBorder = input.boolean()
+        input.intsInto(spriteX, 0..0x1FF)
+        input.intsInto(spriteY, 0..0xFF)
+        input.intsInto(colors, 0..0x0F)
+        input.intsInto(matrixChars, 0..0xFF)
+        input.intsInto(matrixColors, 0..0x0F)
+        input.intsInto(lineChars, 0..0xFF)
+        input.intsInto(lineColors, 0..0x0F)
+        input.intsInto(lineData, 0..0xFF)
+        input.intsInto(mc, 0..63)
+        input.intsInto(mcBase, 0..63)
+        input.intsInto(spriteData, 0..0xFFFFFF)
+        input.intsInto(spriteOffset, 0..48)
+        for (values in arrayOf(spriteDma, spriteDisplay, spriteExpandFlop, spriteFetched, spriteArmed, spriteShifting)) {
+            input.booleansInto(values)
+        }
+    }
 
     /** Run one cycle: the VIC-II's own accesses, then this cycle's 8 pixels. */
     fun tick() {

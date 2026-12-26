@@ -6,7 +6,21 @@ same way as its siblings [Beebslop](https://github.com/RikEnde/Beebslop), a BBC
 Micro emulator, and [Elkslop](https://github.com/RikEnde/elkslop), an Acorn
 Electron emulator: a platform-free emulation core, a Swing desktop front end,
 headless tests that run the real ROMs, and a devkit to write programs for it
-on the host.
+on the host. It has seven modules:
+
+- `cpu`: a standalone 6502, all 256 opcodes, with a disassembler and the core of
+  a debugger.
+- `c64`: the C64's chips, memory map and clock, PAL and NTSC, the 1541 disk
+  drive, and a headless `C64Machine` that boots the real ROMs.
+- `debugger`: a Swing debugger window for any machine built on `cpu`.
+- `dap`: a Debug Adapter Protocol server, so editors can debug programs on any
+  machine the `debugger` can.
+- `devkit`: cross-development: a BASIC V2 tokeniser, a 6502 assembler in the
+  syntax of C64 listings, and a writer for D64 disks.
+- `host`: runs a C64 in real time without a window: the emulation thread, sound,
+  typing, tape, disk and state files, the options and headless runs.
+- `desktop`: the window (Swing) around `host`, with menus, the keyboard and the
+  debugger.
 
 ## Run it
 
@@ -40,19 +54,22 @@ To run without Gradle or Java installed, see [Standalone app](#standalone-app).
 | `--debug-port N` | Let an editor debug `.asm` sources over the Debug Adapter Protocol on port N of this computer; 0 picks a free one. See [Debugging in IntelliJ and other editors](#debugging-in-intellij-and-other-editors) |
 | `--tape FILE` | Put a TAP cassette image in the datasette |
 | `--disk FILE` | Put a D64 disk image in the 1541, drive 8; a BASIC (`.bas`) or assembler (`.asm`) source is built onto a disk first |
-| `--run FILE` | Put FILE in the drive as `--disk` does, then load and run its program: a source's, or a D64's first |
+| `--run FILE` | Put FILE in the drive as `--disk` does, then load and run its program: a source's, or a D64's first. Both also take machine code with its load address in hex, as in `hello.bin@C000` |
 | `--no-drive` | Leave out the 1541, even if `dos1541.rom` is there |
 | `--prg FILE` | Load a PRG program after boot, and `RUN` it if it is BASIC |
+| `--state FILE` | Carry on from a save state made with **Machine > Save State As...** |
 | `--type TEXT` | Type TEXT after boot; `\n` starts a new line |
 | `--joystick 0\|1\|2` | The port the arrow keys, Space and Enter work as a joystick; 0 for none, so the arrows are the cursor keys (default: 2) |
 | `--no-sound` | Run without sound |
 | `--log-keys` | Print each host key event and the C64 key it maps to |
 
 The window shows the picture and runs in real time. **Machine** has Pause
-(Cmd+P, or Ctrl+Shift+P off macOS), Reset, Power Cycle, PAL or NTSC (choosing
-the other power-cycles into it), Load Program and a Sound switch; **Edit** has Paste as Typing; **Keys** has RUN/STOP + RESTORE, keys a
-host keyboard lacks, f1-f8 and the keyboard layout; **Tape** inserts, plays,
-records, rewinds, ejects and saves cassettes, and turns on Fast Loading;
+(Cmd+P, or Ctrl+Shift+P off macOS), Reset, Power Cycle, the
+[save states](#save-states), PAL or NTSC (choosing the other power-cycles into
+it), Load Program and a Sound switch; **Edit** has Paste as Typing; **Keys** has
+RUN/STOP + RESTORE, keys a host keyboard lacks, f1-f8 and the keyboard layout;
+**Tape** inserts, plays, records, rewinds, ejects and saves cassettes, and turns
+on Fast Loading;
 **Disk** inserts (a D64, or a BASIC or assembler source built onto a disk),
 ejects, write-protects and saves the 1541's disk; **Joystick** chooses the port
 the arrow keys work; **Debug** opens the debugger; **View** sets the size;
@@ -236,6 +253,18 @@ for `READY.`, since the KERNAL doesn't read the keyboard while it loads. Insert
 Disk and `--disk` take sources too. Mistakes are reported with the file and
 line, as in `programs/greeting.asm:14: No such label or constant: mesage`.
 
+Machine code from another assembler or compiler runs the same way. A `.bin` file
+holds only the code, so give the address it was built for, in hex. The code
+starts at its first byte:
+
+```sh
+./run.sh --run hello.bin@C000
+```
+
+At `@0801` the file must start with a BASIC line that `SYS`es the code, as
+compilers for the C64 make, and `RUN` starts it. A file that already begins with
+its load address is a PRG: use `--prg` for those.
+
 To make D64 disks to keep, or to load on another emulator or a real 1541,
 build them with the `devkit` command:
 
@@ -299,6 +328,39 @@ load and play it:
 ./run.sh --tape tapes/trex64.tap --type 'LOAD\n' --joystick 2   # then Tape > Play
 ```
 
+### Save states
+
+C64slop saves the machine when you quit and carries on from there the next time
+it starts: PAL or NTSC, the program in memory, the screen, the tape in the
+datasette, its keys and how far it has wound, and the 1541 with its disk. The
+state is kept in the usual place for an app's own files:
+
+| System | File |
+|---|---|
+| macOS | `~/Library/Application Support/C64slop/resume.c64state` |
+| Windows | `%APPDATA%\C64slop\resume.c64state` |
+| Linux and others | `$XDG_STATE_HOME/c64slop/resume.c64state`, by default under `~/.local/state` |
+
+A disk inserted from a file stays in that file and is read from it again, so
+changes made to it in the meantime aren't lost; the drive then sees a disk
+change. **Machine > Delete Resume State...** deletes that state; nothing is
+saved when you quit that time, so the next start is fresh. Starting with a tape,
+disk, `--run`, `--prg`, `--type` or `--debug-port` also starts fresh, as does
+`--ntsc` when the saved machine is PAL, or `--no-drive` when it has a 1541; the
+state is then replaced on quitting.
+
+**Machine > Save State As...** saves the machine to a file you name
+(`.c64state`), and **Load State...** or `--state FILE` carries on from it. Named
+states keep their own copy of the disk, so they still work however the disk's
+file changes; a disk loaded from one has no file until **Save Disk As...**.
+
+Save states hold everything except the ROMs. Keys held down aren't saved, and
+SHIFT LOCK follows the host's Caps Lock. A state saved while the 1541 is writing
+is taken just after it finishes, so no sector is half written. A state of a
+machine without a 1541 carries on without one, and **Power Cycle** fits it
+again. States are tied to the format's version (`C64Snapshot.VERSION`); one from
+another version isn't loaded, and the machine starts fresh.
+
 ### Standalone app
 
 ```sh
@@ -327,9 +389,9 @@ common Kotlin standard library. It declares JVM and Kotlin/Native macOS, Linux a
 Windows targets. Loading ROM files lives in `jvmTest`. Only the JVM tests have
 been run so far. The `desktop` front end and the `debugger` window are JVM-only,
 because they use Swing, and so is the `dap` server, which uses sockets and
-threads. The `devkit` is a host tool: its tokeniser, assembler and disk writer
-are common Kotlin, but it declares only a JVM target, where its command line
-reads and writes files.
+threads. `host` and `devkit` keep what they can in common Kotlin (the Natural
+keyboard layout and the sound fade; the tokeniser, assembler and disk writer),
+but declare only a JVM target, for files, threads and `javax.sound`.
 
 ## Build and test
 
@@ -337,10 +399,11 @@ Use a JDK 17 or newer. The Gradle wrapper pins Gradle 9.7.0 and verifies its
 archive checksum; Kotlin is pinned to 2.4.21.
 
 ```sh
-./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :desktop:jvmTest
+./gradlew :cpu:jvmTest :c64:jvmTest :debugger:jvmTest :devkit:jvmTest :dap:jvmTest :host:jvmTest :desktop:jvmTest
 ```
 
-Tests use checked-in fixtures and ROMs; they download nothing.
+Tests use checked-in fixtures, ROMs, tapes and disks; they download nothing, and
+fail if one they use is missing.
 
 ## CPU module
 
@@ -369,6 +432,9 @@ Besides the CPU itself (`Cpu6502.kt`), the module has:
   breakpoints and no step under way, so the loop can skip both calls.
 - `CpuState.kt`: the registers, with `flags` (`nv-BdIzC`) and a one-line
   `summary` for logs and the debugger.
+- `StateData.kt`: `StateWriter` and `StateReader`, which write and read the
+  values of a save state in order. `Cpu6502.saveState` and `restoreState` use
+  them to keep the CPU exactly, with its interrupt lines and cycle count.
 
 ## C64 machine module
 
@@ -395,6 +461,15 @@ The production code is in `c64/src/commonMain/kotlin/c64slop/c64`.
 | `Via6522.kt` | The 6522 VIA, copied from Beebslop, used twice in the 1541 |
 | `Disk.kt` | A disk as rings of GCR bytes, made from and saved to D64 images |
 | `C64Labels.kt` | Names for the KERNAL's jump table and RAM vectors, the 6510's port and the I/O chips, for the debugger |
+| `C64Snapshot.kt` | A save state: the machine's state with its tape, disk and the host's notes |
+| `StateArrays.kt` | Reads and writes the arrays the chips keep in a save state |
+
+`C64Machine.saveState` and `restoreState` save and restore the hardware: the
+CPU, all the RAM, every chip's registers and counters, and the 1541's own
+computer. A state only goes back into a machine of the same standard, with a
+1541 if the saved one had it. `C64Snapshot` adds the tape, the disk and the
+host's notes, such as file names, in one byte array, so every host gets the same
+save states.
 
 ### Memory map
 
@@ -437,18 +512,15 @@ With no cartridge, as the KERNAL leaves it (`$01` = `$37`):
   sprites where their coordinates say and their collisions, hi-res bitmap
   mode, and bad lines taking 40 cycles from the CPU;
 - the KERNAL saves a program to tape, which goes through a TAP image and loads
-  back.
+  back;
+- a machine carried on from a save state stays in step with the original, chip
+  by chip and byte by byte of RAM: PAL and NTSC, with sprites, sound and timers
+  running, partway through a `SAVE` to disk, recording and playing a tape, and
+  just switched on. States for another kind of machine, and damaged or foreign
+  files, are refused;
+- every name in the jump table (`C64Labels.kt`) is a `JMP` in the KERNAL.
 
-`desktop/src/jvmTest` checks the key mappings, typing in the Natural layout on
-the real ROMs, a program loaded and run on the real-time emulator thread and
-stopped with RUN/STOP + RESTORE, power cycling between PAL and NTSC, TAP and
-PRG files, screenshots and options. It
-loads T-Rex 64 from its D64 with `LOAD "*",8`, comparing every byte with the
-file on the disk, and runs it; and a `SAVE` reaches the D64 file once the
-drive's motor stops. A headless run with `--break` stops in the KERNAL's IRQ
-handler, with `lastStep` saying an IRQ took it there. Programs built from
-source by the devkit load from the 1541 and run. `C64LabelsTest` checks
-every name in the jump table against the KERNAL ROM.
+The [host module](#host-module) tests the same ROMs running in real time.
 
 ## Debugger module
 
@@ -473,7 +545,7 @@ what kind of stop it was (`DebugStop`).
   same time. The machine passes in a title, names for
   addresses (`C64Labels`), and a hook for the frame (C64slop sets its icon there).
 
-The desktop `Emulator` runs frames through `Emulator.runFrame`, which asks the
+The `Emulator` in `host` runs frames through `Emulator.runFrame`, which asks the
 session before each step. When it stops partway through a frame, the next run
 finishes that frame instead of starting a new one, so held keys, typing and
 RESTORE aren't repeated. The module's tests drive a session with a bare
@@ -491,10 +563,10 @@ hex (`$C000` instead of `&2000`) changed.
 - `DapSession.kt`: answers the editor's requests and turns snapshots into its
   events, on a thread of its own.
 - `DapHost.kt`: what the emulator provides: building and running a source, and
-  its line table. C64slop's is `EditorHost.kt` in `desktop`.
+  its line table. C64slop's is `EditorHost.kt` in `host`.
 - `Json.kt`: a small JSON reader and writer.
 
-`desktop` tests play an editor's part over a socket, debugging `greeting.asm` on
+`host` tests play an editor's part over a socket, debugging `greeting.asm` on
 the real ROMs.
 
 ## Devkit module
@@ -522,15 +594,75 @@ table, and nothing else.
   has the source line of each instruction, for debuggers.
 - `PrgFile.kt`, `D64Writer.kt`: program files as the 1541 stores them, written
   onto a D64 as the DOS lays them out: BAM, directory, and chains of sectors.
-- `Devkit.kt` (JVM): builds `.bas` and `.asm` files, and the `devkit` command
-  line behind `:devkit:buildPrograms`.
+- `Devkit.kt` (JVM): builds `.bas` and `.asm` files, takes machine code as
+  `.bin@C000`, and is the `devkit` command line behind `:devkit:buildPrograms`.
+
+In `host`, `Floppy.kt` builds a source onto a disk for Insert Disk, `--disk` and
+`--run`, and knows what to type to run it.
 
 The tests check the keyword table against the one in the BASIC ROM, every
 documented opcode against the disassembler, and the disks against the `c64`
-module's GCR encoding. Against the real ROMs in `desktop`, they type a program
+module's GCR encoding. Against the real ROMs in `host`, they type a program
 into BASIC and compare what it stores with the tokeniser's output byte for
 byte, and load and run BASIC and machine code from the devkit's disks on the
 emulated 1541.
+
+## Host module
+
+`host` runs a machine for a front end, and uses no Swing or AWT, so another front
+end can be built on it. It contains no emulation logic. What needs no Java is in
+`host/src/commonMain/kotlin/c64slop/host`, the rest in
+`host/src/jvmMain/kotlin/c64slop/host`, using only the JDK.
+
+- `Emulator.kt`: runs the machine on its own thread, one frame at a time. Other
+  threads send it commands through a queue and read finished pictures. With
+  sound, the blocking audio device paces it; without, it sleeps to match
+  emulated time to wall time. With Fast Loading on, it runs flat out while the
+  cassette motor runs. If the CPU executes a JAM opcode, the machine stops on an
+  error, or a command sent to it fails, it pauses and tells its `Listener`, the
+  front end. It also saves the disk back to its file, and takes and restores
+  save states.
+- `AudioOutput.kt`, `SoundFade.kt`: 48 kHz sound from the SID's resampled output,
+  faded in and out when the machine pauses, so it doesn't click.
+- `NaturalKeyboard.kt`, `NaturalStroke.kt`: the Natural layout's modifier
+  overrides and event queue, and which C64 key and modifiers type a character
+  (from `KeyboardText` in `c64`).
+- `DiskFile.kt`, `TapeFile.kt`, `ProgramFile.kt`: D64, TAP and PRG files.
+  `Floppy.kt` puts a BASIC or assembler source, or machine code, onto a disk
+  with the `devkit`.
+- `StateFile.kt`: reads and writes save states (gzipped `C64Snapshot`s), and
+  knows where the state to resume from is kept.
+- `MediaFiles.kt`: where to look for tapes, disks, programs and save states, and
+  which files are inside the packaged app.
+- `Options.kt`, `Roms.kt`, `Headless.kt`: the command line, ROM loading, and the
+  run without a window behind `--screenshot` and `--disassemble`.
+- `EditorHost.kt`: debugs assembler sources from an editor, for `--debug-port`.
+
+`host` tests run the real ROMs. On the real-time emulator thread, a program
+loads, runs and stops with RUN/STOP + RESTORE, quick key taps arrive, the machine
+power-cycles between PAL and NTSC, and a failing command pauses it. T-Rex 64
+loads from its D64 with `LOAD "*",8`, every byte the same as on the disk, and
+runs; a `SAVE` reaches the D64 file once the drive's motor stops. The state to
+resume from leaves a disk in its file and reads it back from there; the DOS
+notices if another disk has taken its place, and a missing file leaves the drive
+empty. A named state keeps its own disk. A headless run with `--break` stops in
+the KERNAL's IRQ handler, with `lastStep` saying an IRQ took it there. They also
+check typing in the Natural layout, TAP, PRG and state files, and the options.
+
+## Desktop front end
+
+`desktop/src/jvmMain/kotlin/c64slop/desktop` is the Swing window around `host`.
+
+- `EmulatorWindow.kt`, `Main.kt`: menus and dialogs, start-up, PNG screenshots,
+  and the host's own Swing look and feel. The Debug menu opens the `debugger`
+  module's window on `Emulator.debugTarget`, with `C64Labels` naming addresses.
+- `ScreenPanel.kt`: draws the picture, cropped to the shape of its standard,
+  scaled and letterboxed.
+- `KeyMapping.kt`: the host's keys to the C64's, for both keyboard layouts.
+- `AppIcon.kt`: the window and Dock icon, drawn in code. `IconExport.kt` writes
+  it out for `jpackage`.
+
+`desktop` tests check the key mappings and the screenshots.
 
 ## License
 
@@ -544,8 +676,8 @@ See [`ACKNOWLEDGEMENTS.md`](ACKNOWLEDGEMENTS.md).
 
 ## ROMs
 
-`roms/` holds the three ROMs the C64 needs, and the 1541's. The desktop build
-copies them into its jar and app. They are copyright Commodore Business
+`roms/` holds the three ROMs the C64 needs, and the 1541's. The `host` build puts
+them in its jar, and so in the desktop jar and app. They are copyright Commodore Business
 Machines and are included without a licence; see
 [`LICENSES/LicenseRef-Commodore-ROM.txt`](LICENSES/LicenseRef-Commodore-ROM.txt).
 

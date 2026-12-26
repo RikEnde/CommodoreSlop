@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import c64slop.c64.C64Machine
 import c64slop.c64.Disk
@@ -14,7 +14,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The 1541 with real D64 files. Skips without the ROMs or the shipped disk. */
+/** The 1541 with real D64 files. */
 class DiskTest {
     private val trex = File("../disks/trex64.d64")
 
@@ -59,8 +59,7 @@ class DiskTest {
 
     @Test
     fun loadsAGameFromAD64() {
-        val roms = testRoms()?.takeIf { it.dos != null } ?: return
-        if (!trex.isFile) return println("Skipping: no ${trex.absolutePath}")
+        val roms = testRoms()
         val machine = roms.newMachine()
         machine.drive!!.disk = DiskFile.load(trex)
         machine.frames(150)
@@ -87,14 +86,14 @@ class DiskTest {
 
     @Test
     fun savesChangesBackToTheFileWhenTheMotorStops() {
-        val roms = testRoms()?.takeIf { it.dos != null } ?: return
+        val roms = testRoms()
         val file = File("build/test-disks/save.d64").apply {
             parentFile.mkdirs()
             writeBytes(Disk.blank("SAVE TEST", "ST").toD64())
         }
         val motorOff = CountDownLatch(2) // once after power-on's reset, once after SAVE
         val emulator = Emulator(
-            createMachine = roms::newMachine,
+            createMachine = { roms.newMachine(it) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}

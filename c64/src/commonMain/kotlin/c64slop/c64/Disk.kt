@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /**
  * A 5¼" floppy disk as the 1541's head sees it: up to 42 tracks, each a ring of
  * bytes in Commodore's GCR (group code recording), passing the head at a rate
@@ -61,6 +64,17 @@ class Disk private constructor(private val sectors: ByteArray, val trackCount: I
         val image = sectors.copyOf()
         for (track in 1..trackCount) decodeTrack(track, image)
         return image
+    }
+
+    /**
+     * Writes the disk for [restoreState], with the surface as it is, so a drive
+     * partway through a track finds the same bytes there; [changes] restarts from 0.
+     */
+    fun saveState(out: StateWriter) {
+        out.int(trackCount)
+        out.boolean(writeProtected)
+        out.bytes(sectors)
+        for (ring in tracks) out.bytes(ring)
     }
 
     /** The disk's name from its directory header, for display. */
@@ -194,6 +208,23 @@ class Disk private constructor(private val sectors: ByteArray, val trackCount: I
             var offset = 0
             for (t in 1 until track) offset += sectorsPerTrack(t)
             return (offset + sector) * SECTOR_SIZE
+        }
+
+        /** The disk [saveState] wrote. */
+        fun restoreState(input: StateReader): Disk {
+            val trackCount = input.int()
+            val writeProtected = input.boolean()
+            val sectors = input.bytes()
+            val expected = when (trackCount) {
+                35 -> SECTORS_35
+                40 -> SECTORS_40
+                else -> -1
+            }
+            require(sectors.size == expected * SECTOR_SIZE) { "The save state is damaged" }
+            val disk = Disk(sectors, trackCount)
+            for (ring in disk.tracks) input.bytesInto(ring)
+            disk.writeProtected = writeProtected
+            return disk
         }
 
         /** @throws IllegalArgumentException if [image] is not a D64 image of 35 or 40 tracks. */

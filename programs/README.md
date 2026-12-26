@@ -93,6 +93,16 @@ points past it, as after any `LOAD`: type `NEW` before using variables.
 Code assembled for `$0801`, behind a BASIC line such as `10 SYS 2061`, loads
 and runs with `LOAD"NAME",8` and `RUN`, like a program in BASIC.
 
+## Machine code from other tools: `.bin`
+
+A file that holds only machine code, from another assembler or a compiler, needs
+its load address, in hex, after its name: `hello.bin@C000`. It goes on disk as it
+is and runs as assembled code does, with `SYS` at its first byte or at `--exec`,
+which takes only an address here. `@0801` is for code behind a BASIC line, which
+`RUN` starts. `--run`, `--disk` and the `devkit` command take them;
+`:devkit:buildPrograms` skips them, as their names on their own don't give the
+address.
+
 ## The `devkit` command
 
 `:devkit:buildPrograms` runs the `devkit` command line on this directory. To

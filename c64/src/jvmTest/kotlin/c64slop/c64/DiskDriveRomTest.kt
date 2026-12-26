@@ -7,10 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * The KERNAL talks to a 1541 running its real DOS ROM over the serial bus.
- * Skips without the ROMs.
- */
+/** The KERNAL talks to a 1541 running its real DOS ROM over the serial bus. */
 class DiskDriveRomTest {
     /** Wait for a row containing [text] below the last row containing [after]. */
     private fun C64Machine.waitFor(text: String, seconds: Int, after: String) {
@@ -23,8 +20,8 @@ class DiskDriveRomTest {
         error("No \"$text\" after \"$after\" in $seconds s:\n" + screenLines().joinToString("\n"))
     }
 
-    private fun bootedWithDrive(disk: Disk): C64Machine? {
-        val machine = newMachine(drive = true) ?: return null
+    private fun bootedWithDrive(disk: Disk): C64Machine {
+        val machine = newMachine(drive = true)
         machine.drive!!.disk = disk
         machine.runForSeconds(3.0)
         return machine
@@ -32,7 +29,7 @@ class DiskDriveRomTest {
 
     @Test
     fun theDriveAnswersOnTheBus() {
-        val machine = bootedWithDrive(Disk.blank("EMPTY", "AB")) ?: return
+        val machine = bootedWithDrive(Disk.blank("EMPTY", "AB"))
         // The drive's own DOS reports its version after power-on.
         // INPUT# only works in a program.
         machine.type("10 OPEN 15,8,15:INPUT#15,A,B$,C,D:CLOSE 15:PRINT A;B$\nRUN\n")
@@ -44,7 +41,7 @@ class DiskDriveRomTest {
     @Test
     fun savesListsAndLoadsAProgram() {
         val disk = Disk.blank("TEST DISK", "AB")
-        val machine = bootedWithDrive(disk) ?: return
+        val machine = bootedWithDrive(disk)
         machine.type("10 PRINT \"SAVED ON DISK\"\n")
         machine.type("SAVE \"HELLO\",8\n")
         machine.waitFor("READY.", 60, after = "SAVE \"HELLO\"")

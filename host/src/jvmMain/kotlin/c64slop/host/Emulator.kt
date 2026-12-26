@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import c64slop.c64.C64Machine
+import c64slop.c64.C64Snapshot
+import c64slop.c64.Datasette
 import c64slop.c64.Disk
 import c64slop.c64.Joystick
 import c64slop.c64.KeyboardMatrix.Key
@@ -19,6 +21,7 @@ import c64slop.debugger.DebugTarget
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.zip.CRC32
 
 /**
  * Runs one C64 on a dedicated thread in real time, one VIC-II frame (a 50th of
@@ -36,6 +39,9 @@ import java.util.concurrent.ConcurrentLinkedQueue
  * A disk inserted from a D64 file is saved back to it when the drive's motor
  * stops after writing, when it is ejected, and when the emulator stops. One
  * built from a source has no file, so its changes stay in memory.
+ *
+ * [snapshot] saves the machine and its media for [restore] to carry on from,
+ * as a save state.
  */
 class Emulator(
     private val createMachine: (VideoStandard) -> C64Machine,
@@ -76,7 +82,7 @@ class Emulator(
     private val natural = NaturalKeyboard()
     private var machine = createMachine(initialStandard)
 
-    /** PAL or NTSC: the machine's, or the one [powerCycle] is about to switch to. */
+    /** PAL or NTSC: the machine's, or the one [powerCycle] is about to switch to. [restore] sets it when it is done. */
     @Volatile var standard: VideoStandard = initialStandard
         private set
     private var thread: Thread? = null
@@ -203,7 +209,7 @@ class Emulator(
     }
 
     fun naturalModifier(key: Key, down: Boolean) = post { natural.modifier(key, down) }
-    fun naturalKeyDown(hostKey: Int, stroke: KeyMapping.NaturalStroke) = post { natural.keyDown(hostKey, stroke) }
+    fun naturalKeyDown(hostKey: Int, stroke: NaturalStroke) = post { natural.keyDown(hostKey, stroke) }
     fun naturalKeyUp(hostKey: Int) = post { natural.keyUp(hostKey) }
 
     /** Move the joystick in port 1 or 2. */
@@ -283,9 +289,6 @@ class Emulator(
     /** The cassette as a TAP image, delivered to [receive] on the emulation thread. */
     fun exportTape(receive: (ByteArray?) -> Unit) = post { receive(it.datasette.tape?.toTap()) }
 
-    /** Whether the machine has a disk drive (a 1541 ROM was found). */
-    val hasDrive: Boolean get() = machine.drive != null
-
     /** Put [disk] in the drive; if [file] is given, changes are saved to it. */
     fun insertDisk(disk: Disk, file: File?) = post {
         saveDisk()
@@ -346,24 +349,129 @@ class Emulator(
     }
 
     private fun replaceMachine(old: C64Machine, newStandard: VideoStandard) {
+        val fresh = createMachine(newStandard)
+        fresh.datasette.tape = old.datasette.tape
+        fresh.datasette.playDown = old.datasette.playDown
+        fresh.datasette.recordDown = old.datasette.recordDown
+        fresh.drive?.disk = slot?.disk
+        switchTo(fresh, old)
+    }
+
+    /** Runs [fresh] from now on, with nothing held or being typed; SHIFT LOCK follows the host's Caps Lock, so it stays. */
+    private fun switchTo(fresh: C64Machine, old: C64Machine) {
         typist.cancel(old)
         natural.reset()
         holds.clear()
         pendingReleases.clear()
         restoreFrames = 0
         unfinished = null
-        machine = createMachine(newStandard).also { fresh ->
-            fresh.datasette.tape = old.datasette.tape
-            fresh.datasette.playDown = old.datasette.playDown
-            fresh.datasette.recordDown = old.datasette.recordDown
-            fresh.keyboard.shiftLock = old.keyboard.shiftLock
-            fresh.drive?.disk = slot?.disk
-        }
+        fresh.keyboard.shiftLock = old.keyboard.shiftLock
+        machine = fresh
         paused = false
     }
 
+    /**
+     * Hands [receive], on the emulation thread, a copy of the machine and its
+     * media as they are between frames, with [notes] for the host. A write to
+     * the disk is finished first. With [embedDisk] off, a disk saved to a file
+     * is saved now and left out, its file named in the notes, for [restore] to
+     * read again: the state to resume from does that, so the file stays the
+     * disk's only copy. A named state keeps its own copy, so it still works later.
+     */
+    fun snapshot(notes: Map<String, String>, embedDisk: Boolean, receive: (C64Snapshot) -> Unit) = post {
+        // The tape and disk go on changing while the host saves them: give it its own.
+        receive(C64Snapshot.parse(takeSnapshot(it, notes, embedDisk).toBytes()))
+    }
+
+    /** [snapshot] of the machine as [stop] left it, taken on the calling thread. */
+    fun snapshotAfterStop(notes: Map<String, String>, embedDisk: Boolean): C64Snapshot {
+        check(thread == null) { "Stop the emulator first" }
+        return takeSnapshot(machine, notes, embedDisk)
+    }
+
+    private fun takeSnapshot(machine: C64Machine, notes: Map<String, String>, embedDisk: Boolean): C64Snapshot {
+        machine.finishDiskWrite()
+        val current = slot
+        val file = current?.file
+        if (current == null || file == null || embedDisk) return C64Snapshot.of(machine, current?.disk, notes)
+        saveDisk()
+        if (current.file == null) return C64Snapshot.of(machine, current.disk, notes) // It couldn't be saved: keep this copy.
+        val where = mapOf(
+            DISK_FILE_NOTE to file.absolutePath,
+            DISK_PROTECTED_NOTE to current.disk.writeProtected.toString(),
+            DISK_CHECKSUM_NOTE to checksum(current.disk),
+        )
+        return C64Snapshot.of(machine, null, notes + where)
+    }
+
+    /**
+     * Carries on from [snapshot] on the machine [newMachine] makes, which must
+     * be like the one saved, with its tape and disk; the ones in now come out.
+     * A disk it left in a file is read from there again, write protected as it
+     * was; if that fails the drive is left empty and its file is named in the
+     * list [done] gets. A disk that came in the snapshot has no file: Save Disk
+     * As keeps its changes. [done] gets that list, or the error that kept the
+     * machine as it was, on the emulation thread. [powerCycle] goes back to the
+     * machines this emulator was made with.
+     */
+    fun restore(
+        snapshot: C64Snapshot,
+        newMachine: () -> C64Machine,
+        done: (missing: List<String>, error: Exception?) -> Unit = { _, _ -> },
+    ) = post { old ->
+        val missing = ArrayList<String>()
+        var sameDisk = true
+        val path = snapshot.notes[DISK_FILE_NOTE]
+        val restored = snapshot.disk?.let { Slot(it, null, it.changes) } ?: path?.let {
+            try {
+                val file = File(it)
+                val disk = DiskFile.load(file)
+                if (snapshot.notes[DISK_PROTECTED_NOTE] == "true") disk.writeProtected = true
+                sameDisk = checksum(disk) == snapshot.notes[DISK_CHECKSUM_NOTE]
+                Slot(disk, file.takeUnless(::isBundled), disk.changes)
+            } catch (e: IOException) {
+                missing += it
+                sameDisk = false
+                null
+            }
+        }
+        val fresh = try {
+            newMachine().also { fresh ->
+                fresh.datasette.tape = snapshot.tape
+                fresh.drive?.disk = restored?.disk
+                snapshot.restoreInto(fresh)
+                // Not the disk the DOS knows: slide it in again, so that it forgets the old one's directory and BAM.
+                if (!sameDisk) fresh.drive?.disk = restored?.disk
+            }
+        } catch (e: Exception) {
+            done(emptyList(), e)
+            return@post
+        }
+        saveDisk()
+        slot = restored
+        switchTo(fresh, old)
+        standard = fresh.standard
+        done(missing, null)
+    }
+
+    /** What is on [disk], to tell whether its file has changed. */
+    private fun checksum(disk: Disk): String = CRC32().apply { update(disk.toD64()) }.value.toString(16)
+
     fun copyFrame(destination: IntArray) {
         synchronized(frameLock) { published.copyInto(destination) }
+    }
+
+    /** Runs what [post] queued. One that fails pauses the machine, as an error in the machine does; the rest still run. */
+    private fun runCommands() {
+        while (true) {
+            val command = commands.poll() ?: return
+            try {
+                command(machine)
+            } catch (e: Exception) {
+                paused = true
+                listener.stopped(e)
+            }
+        }
     }
 
     private fun run() {
@@ -381,7 +489,7 @@ class Emulator(
         var paceStart = System.nanoTime()
         var paceCycles = 0L
         while (running) {
-            while (true) commands.poll()?.invoke(machine) ?: break
+            runCommands()
             if (audio != null && machine !== soundMachine) {
                 machine.sid.startSampling(SAMPLE_RATE, samples.size)
                 soundMachine = machine
@@ -407,7 +515,7 @@ class Emulator(
                 listener.stopped(e)
                 continue
             }
-            if (fastTape && tapeMoving()) {
+            if (fastTape && tapeMoving(machine.datasette)) {
                 soundMachine?.sid?.drainSamples(samples)
                 audio?.rest()
                 paceStart = System.nanoTime()
@@ -428,13 +536,6 @@ class Emulator(
                 paceCycles = 0
             }
         }
-    }
-
-    /** The motor runs with a tape to play or record; past the end there's nothing to hurry to. */
-    private fun tapeMoving(): Boolean {
-        val datasette = machine.datasette
-        val cassette = datasette.tape ?: return false
-        return datasette.motorRunning && (datasette.recording || !cassette.atEnd)
     }
 
     /**
@@ -500,6 +601,17 @@ class Emulator(
 
         /** RESTORE's place in the held inputs. */
         private const val RESTORE = "RESTORE"
+
+        /** Notes in a snapshot about a disk left in its file: where that is, and how the disk was. */
+        const val DISK_FILE_NOTE = "disk.file"
+        const val DISK_PROTECTED_NOTE = "disk.protected"
+        private const val DISK_CHECKSUM_NOTE = "disk.checksum"
+
+        /** The motor runs with a tape to play or record; past the end there's nothing to hurry to. */
+        internal fun tapeMoving(datasette: Datasette): Boolean {
+            val cassette = datasette.tape ?: return false
+            return datasette.motorRunning && (datasette.recording || !cassette.atEnd)
+        }
 
         /** Runs one frame; returns the elapsed cycles. */
         fun runFrame(machine: C64Machine): Long {

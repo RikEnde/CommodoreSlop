@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioSystem

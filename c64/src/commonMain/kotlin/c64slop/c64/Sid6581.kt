@@ -3,6 +3,8 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -85,6 +87,32 @@ class Sid6581(
         modeVolume = 0
         low = 0f
         band = 0f
+        updateFilter()
+    }
+
+    /** The chip only: samples for the host are not machine state. */
+    internal fun save(out: StateWriter) {
+        for (voice in voices) voice.save(out)
+        out.int(cutoff)
+        out.int(resonanceRouting)
+        out.int(modeVolume)
+        out.int(lastWrite)
+        out.long(writes)
+        out.float(low)
+        out.float(band)
+        out.float(level)
+    }
+
+    internal fun restore(input: StateReader) {
+        for (voice in voices) voice.restore(input)
+        cutoff = input.int(0..0x7FF)
+        resonanceRouting = input.int(0..0xFF)
+        modeVolume = input.int(0..0xFF)
+        lastWrite = input.int(0..0xFF)
+        writes = input.long()
+        low = input.float()
+        band = input.float()
+        level = input.float()
         updateFilter()
     }
 
@@ -185,6 +213,29 @@ class Sid6581(
             frequency = 0; pulseWidth = 0; control = 0; attackDecay = 0; sustainRelease = 0
             accumulator = 0; msbRising = false; noise = NOISE_SEED
             envelope = 0; state = State.RELEASE; rateCounter = 0; exponentialCounter = 0
+        }
+
+        fun save(out: StateWriter) {
+            for (value in intArrayOf(
+                frequency, pulseWidth, control, attackDecay, sustainRelease,
+                accumulator, noise, envelope, state.ordinal, rateCounter, exponentialCounter,
+            )) out.int(value)
+            out.boolean(msbRising)
+        }
+
+        fun restore(input: StateReader) {
+            frequency = input.int(0..0xFFFF)
+            pulseWidth = input.int(0..0xFFF)
+            control = input.int(0..0xFF)
+            attackDecay = input.int(0..0xFF)
+            sustainRelease = input.int(0..0xFF)
+            accumulator = input.int(0..0xFFFFFF)
+            noise = input.int(0..0x7FFFFF)
+            envelope = input.int(0..0xFF)
+            state = State.entries[input.int(State.entries.indices)]
+            rateCounter = input.int(0..RATE_PERIODS.last())
+            exponentialCounter = input.int(0..30)
+            msbRising = input.boolean()
         }
 
         fun writeControl(data: Int) {

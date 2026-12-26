@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import c64slop.c64.VicII
 import c64slop.dap.DapServer
@@ -17,42 +17,37 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** An editor's side of the Debug Adapter Protocol, over a real socket, on the real ROMs. Skips without them. */
+/** An editor's side of the Debug Adapter Protocol, over a real socket, on the real ROMs. */
 class EditorDebugTest {
     private val roms = testRoms()
-    private val emulator = roms?.let {
-        Emulator(
-            createMachine = it::newMachine,
-            soundEnabled = false,
-            listener = object : Emulator.Listener {
-                override fun frameReady(frameCount: Long) {}
-                override fun stopped(error: Throwable) {}
-            },
-        )
-    }
+    private val emulator = Emulator(
+        createMachine = { roms.newMachine(it) },
+        soundEnabled = false,
+        listener = object : Emulator.Listener {
+            override fun frameReady(frameCount: Long) {}
+            override fun stopped(error: Throwable) {}
+        },
+    )
     private var quit = false
-    private val server = emulator?.let { DapServer(0, EditorHost(it, close = { quit = true })) }
+    private val server = DapServer(0, EditorHost(emulator, close = { quit = true }))
     private lateinit var socket: Socket
     private lateinit var input: DataInputStream
     private val events = ArrayDeque<String>()
     private var sequence = 0
 
-    /** Starts the emulator and connects; false without the ROMs. */
-    private fun connect(): Boolean {
-        val emulator = emulator ?: return false
-        val server = server!!
+    /** Starts the emulator and connects. */
+    private fun connect() {
         emulator.start()
         server.start()
         socket = Socket("127.0.0.1", server.port).apply { soTimeout = 20_000 }
         input = DataInputStream(socket.getInputStream().buffered())
         assertTrue("\"supportsConfigurationDoneRequest\":true" in ask("initialize", "{\"adapterID\":\"c64slop\"}"))
-        return true
     }
 
     @AfterTest
     fun stop() {
-        server?.close()
-        emulator?.stop()
+        server.close()
+        emulator.stop()
     }
 
     private fun read(): String {
@@ -108,8 +103,7 @@ class EditorDebugTest {
 
     @Test
     fun debugsTheGreeting() {
-        if (!connect()) return
-        val emulator = emulator!!
+        connect()
         val source = File("../programs/greeting.asm")
         val text = source.readLines()
         fun lineOf(code: String) = text.indexOfFirst { code in it } + 1
@@ -173,7 +167,7 @@ class EditorDebugTest {
         val file = File(Files.createTempDirectory("c64slop").toFile(), "steps.asm")
         file.writeText("* = \$C000\nmain LDX #1\n JSR sub\n RTS\nsub\n INX\n LDY #2\n RTS\n")
         try {
-            if (!connect()) return
+            connect()
             launch(file, extra = ",\"stopOnEntry\":true")
             stopped("entry")
             assertEquals(2, line())
@@ -204,7 +198,7 @@ class EditorDebugTest {
         val file = File(Files.createTempDirectory("c64slop").toFile(), "bad.asm")
         file.writeText("* = \$C000\n JMP nowhere\n")
         try {
-            if (!connect()) return
+            connect()
             val failure = ask("launch", "{\"program\":\"${file.path}\"}", succeeds = false)
             assertTrue("bad.asm:2: No such label or constant: nowhere" in failure, failure)
             assertTrue("Only assembler" in ask("launch", "{\"program\":\"../programs/hello.bas\"}", succeeds = false))

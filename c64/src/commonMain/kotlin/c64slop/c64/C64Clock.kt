@@ -36,6 +36,10 @@ class C64Clock {
         }
     }
 
+    internal fun restore(cycles: Long) {
+        this.cycles = cycles
+    }
+
     /** One bus cycle. */
     internal fun cycle() {
         cycles++

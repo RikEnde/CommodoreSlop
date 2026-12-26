@@ -15,7 +15,10 @@ class Program(val file: PrgFile, val assembly: Assembly? = null) {
     val symbols: Map<String, Int> get() = assembly?.symbols ?: emptyMap()
 }
 
-/** Builds source files from disk: `.bas` for BASIC V2, `.asm` for the assembler. */
+/**
+ * Builds source files from disk: `.bas` for BASIC V2, `.asm` for the
+ * assembler. `code.bin@C000` is machine code, to load at `$C000`.
+ */
 object Devkit {
     val SOURCE_EXTENSIONS = setOf("bas", "asm")
 
@@ -27,6 +30,7 @@ object Devkit {
      * @throws BuildError if it can't be built.
      */
     fun build(source: File, name: String = fileName(source), exec: String? = null): Program {
+        if (isBinary(source)) return binary(source, name, exec)
         val text = try {
             source.readText()
         } catch (e: java.io.IOException) {
@@ -53,6 +57,30 @@ object Devkit {
         }
     }
 
+    /** True if [build] takes [file]: a `.bas` or `.asm` source, or a `.bin`. */
+    fun canBuild(file: File): Boolean = file.extension.lowercase() in SOURCE_EXTENSIONS || isBinary(file)
+
+    private fun isBinary(file: File) = file.extension.substringBefore('@').equals("bin", ignoreCase = true)
+
+    /**
+     * Machine code from another assembler or compiler. The file holds only the
+     * code, so its name is given with the load address. At `$0801` it is a
+     * BASIC program that starts the code, as compilers make, and `RUN` starts it.
+     */
+    private fun binary(source: File, name: String, exec: String?): Program {
+        val load = hexAddress(source.extension.substringAfter('@', ""))
+            ?: throw BuildError("${source.name}: a .bin needs its load address in hex, as in ${source.nameWithoutExtension}.bin@C000")
+        val start = if (exec == null) load else hexAddress(exec) ?: throw BuildError("--exec $exec: not a hex address")
+        val file = File(source.path.substringBeforeLast('@'))
+        try {
+            return Program(PrgFile(name, load, start, file.readBytes()))
+        } catch (e: java.io.IOException) {
+            throw BuildError("Can't read ${file.path}: ${e.message}")
+        } catch (e: IllegalArgumentException) {
+            throw BuildError("${file.path}: ${e.message}")
+        }
+    }
+
     /** The name [source] gets on disk: its file name, without the extension, in capitals, cut to 16 characters. */
     fun fileName(source: File): String = source.nameWithoutExtension.uppercase().take(PrgFile.MAX_NAME_LENGTH)
 
@@ -67,7 +95,8 @@ object Devkit {
 const val DEVKIT_USAGE = """Usage: devkit [options] SOURCE...
 Builds BASIC V2 (.bas) and 6502 assembler (.asm) sources onto a D64 disk,
 one PRG file for each source, in order. Each is named on disk after its
-source file, in capitals, cut to 16 characters: hello.bas is HELLO.
+source file, in capitals, cut to 16 characters: hello.bas is HELLO. Machine
+code from another tool goes on disk as it is: code.bin@C000 loads at ${'$'}C000.
   -o FILE         The disk to write (default: the first source's name, .d64)
   --name NAME     The name on disk, up to 16 characters (one source only)
   --exec ADDR     Where machine code starts, for its SYS: a label or hex address

@@ -5,18 +5,14 @@ plugins {
     kotlin("multiplatform")
 }
 
-// The desktop front end is JVM-only (Swing). All emulation lives
-// in the platform-independent :c64 and :cpu modules.
+// The desktop front end is JVM-only (Swing). It is only the window: :host runs
+// the machine, and all emulation lives in the platform-independent :c64 and
+// :cpu modules.
 kotlin {
     jvm()
 
     sourceSets {
-        jvmMain.dependencies {
-            implementation(project(":c64"))
-            implementation(project(":debugger"))
-            implementation(project(":devkit"))
-            implementation(project(":dap"))
-        }
+        jvmMain.dependencies { implementation(project(":host")) }
         jvmTest.dependencies { implementation(kotlin("test")) }
     }
 }
@@ -24,19 +20,7 @@ kotlin {
 // The tests draw images but open no windows; headless AWT needs no display.
 tasks.withType<Test>().configureEach {
     systemProperty("java.awt.headless", "true")
-    systemProperty("c64slop.romDirectory", rootProject.file("roms").absolutePath)
 }
-
-// The ROMs go in the jar, so the emulator runs from any directory (--roms DIR
-// still overrides them). Only the ones the emulator uses: roms/ may hold others.
-val romResources = tasks.register<Sync>("romResources") {
-    from(rootProject.file("roms")) {
-        include("kernal.rom", "basic.rom", "chargen.rom", "dos1541.rom")
-        into("c64slop/roms")
-    }
-    into(layout.buildDirectory.dir("generated/romResources"))
-}
-kotlin.sourceSets.getByName("jvmMain").resources.srcDir(romResources)
 
 val mainCompilation = kotlin.jvm().compilations.getByName("main")
 val mainClassName = "c64slop.desktop.MainKt"
