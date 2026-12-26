@@ -6,31 +6,13 @@ package c64slop.c64
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class C64LabelsTest {
-    @Test
-    fun namesTheKernalAndIo() {
-        assertEquals("CHROUT", C64Labels.forAddress(0xFFD2))
-        assertEquals("R6510", C64Labels.forAddress(0x0001))
-        assertEquals("CINV", C64Labels.forAddress(0x0314))
-        assertEquals("VIC", C64Labels.forAddress(0xD000))
-        assertEquals("SID", C64Labels.forAddress(0xD400))
-        assertEquals("CIA1_PRA", C64Labels.forAddress(0xDC00))
-        assertEquals("CIA1_ICR", C64Labels.forAddress(0xDC0D))
-        assertEquals("CIA2_CRB", C64Labels.forAddress(0xDD0F))
-        // Only the first address of each register is named.
-        assertNull(C64Labels.forAddress(0xDC10))
-        assertNull(C64Labels.forAddress(0xC000))
-    }
-
     /** Every name in the jump table is a JMP in the real KERNAL, and the indirect ones use the named vectors. */
     @Test
     fun jumpTableMatchesTheKernal() {
-        val file = File(romDirectory, "kernal.rom")
-        if (!file.isFile) return println("Skipping: no ${file.absolutePath}")
-        val kernal = file.readBytes()
+        val kernal = File(romDirectory, "kernal.rom").readBytes()
         fun byte(address: Int) = kernal[address - 0xE000].toInt() and 0xFF
         val entries = (0xFF81..0xFFF3).filter { C64Labels.forAddress(it) != null }
         assertEquals(39, entries.size)

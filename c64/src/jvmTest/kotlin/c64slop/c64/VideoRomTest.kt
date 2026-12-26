@@ -3,18 +3,12 @@
 
 package c64slop.c64
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Draws pictures with the real ROMs and checks their pixels. Each test also
- * writes a PNG to build/test-frames. The tests skip, with a message, if the
- * ROMs are missing.
- */
+/** Draws pictures with the real ROMs and checks their pixels. */
 class VideoRomTest {
-    private val frames = File("build/test-frames")
     private val palette = VicII.PALETTE
 
     // The 40-column display window starts at X coordinate 24 (picture column
@@ -57,7 +51,6 @@ class VideoRomTest {
 
     @Test
     fun bootScreenIsLightBlueOnBlue() = withBootedMachine { machine ->
-        machine.savePicture(File(frames, "boot.png"))
         assertEquals(palette[14], machine.pixel(100, 150), "light blue border")
         assertEquals(palette[6], machine.pixel(textX(20), textY(12)), "blue background")
         // "READY." on row 5: the R has light blue text pixels.
@@ -71,7 +64,6 @@ class VideoRomTest {
     fun borderAndBackgroundRegistersAndColorRam() = withBootedMachine { machine ->
         machine.type("POKE 53280,0:POKE 53281,1:POKE 55296,2:POKE 1024,160\n")
         machine.frames(2)
-        machine.savePicture(File(frames, "colours.png"))
         assertEquals(palette[0], machine.pixel(100, 150), "black border")
         assertEquals(palette[1], machine.pixel(textX(20), textY(12)), "white background")
         // Screen code 160 is a reverse space: the whole cell takes Color RAM's red.
@@ -89,7 +81,6 @@ class VideoRomTest {
                 "POKE 53277,2:POKE 53269,3\n",
         )
         machine.frames(2)
-        machine.savePicture(File(frames, "sprites.png"))
         assertEquals(palette[7], machine.pixel(124, 51), "sprite 0's top left at the display window's")
         assertEquals(palette[7], machine.pixel(124 + 23, 51 + 20), "24 by 21 pixels")
         assertTrue(machine.pixel(124 + 24, 51 + 10) != palette[7], "and no wider")
@@ -122,14 +113,13 @@ class VideoRomTest {
                 "POKE 53272,24:POKE 53265,59\n",
         )
         machine.frames(2)
-        machine.savePicture(File(frames, "bitmap.png"))
         val cell = (0 until 8).map { y -> machine.pixel(textX(0) + 3, textY(0) + y) }
         assertEquals(List(4) { listOf(palette[1], palette[0]) }.flatten(), cell)
     }
 
     @Test
     fun badLinesTakeFortyCyclesFromTheCpu() {
-        val machine = newMachine() ?: return
+        val machine = newMachine()
         machine.runForSeconds(3.0)
         // With the display on, each frame has 25 bad lines of 40-43 stolen cycles.
         val frameStart = machine.vic.frames

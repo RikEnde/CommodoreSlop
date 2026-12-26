@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 /**
  * Keeps sound that stops and starts from clicking. The machine can stop with

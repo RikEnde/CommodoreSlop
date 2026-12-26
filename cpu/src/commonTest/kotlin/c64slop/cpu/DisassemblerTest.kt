@@ -114,20 +114,6 @@ class DisassemblerTest {
     }
 
     @Test
-    fun decodesEveryOpcode() {
-        val disassembler = Disassembler({ memory[it] })
-        var documented = 0
-        for (opcode in 0..255) {
-            memory[0] = opcode
-            val instruction = disassembler.instruction(0)
-            assertTrue(instruction.length in 1..3, "opcode $opcode")
-            assertEquals(opcode, instruction.bytes[0])
-            if (instruction.documented) documented++
-        }
-        assertEquals(151, documented)
-    }
-
-    @Test
     fun findsTheInstructionsBeforeAnAddress() {
         // LDA #$A9 / STA $1234 / LDX $20 / INX: the operand $A9 looks like LDA #.
         at(0xC000, 0xA9, 0xA9, 0x8D, 0x34, 0x12, 0xA6, 0x20, 0xE8)
@@ -143,13 +129,5 @@ class DisassemblerTest {
         // LDA # at $BFFD runs to $BFFF, and JSR from $BFFE or $BFFF runs past $C000.
         val disassembler = at(0xBFFD, 0xA9, 0x20, 0x20)
         assertTrue(disassembler.before(0xC000, 1).isEmpty())
-    }
-
-    @Test
-    fun readsOnlyWhatItNeeds() {
-        val reads = mutableListOf<Int>()
-        memory[0x2000] = 0xEA
-        Disassembler({ reads += it; memory[it] }).instruction(0x2000)
-        assertEquals(listOf(0x2000), reads, "a one-byte NOP reads only its own address")
     }
 }

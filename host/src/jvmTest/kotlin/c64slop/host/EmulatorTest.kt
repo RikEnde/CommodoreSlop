@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
-import c64slop.c64.C64Machine
+import c64slop.c64.Datasette
 import c64slop.c64.Program
+import c64slop.c64.Tape
 import c64slop.c64.VideoStandard
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -14,7 +15,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
-/** The real-time emulator thread, without a window or sound. Skips without the ROMs. */
+/** The real-time emulator thread, without a window or sound. */
 class EmulatorTest {
     /** `10 PRINT "OK";:GOTO 10`, tokenised, at `$0801`. */
     private val loop = Program(
@@ -43,9 +44,9 @@ class EmulatorTest {
 
     @Test
     fun loadsAndRunsAProgramThenStopsItWithRunStopRestore() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         val emulator = Emulator(
-            createMachine = roms::newMachine,
+            createMachine = { roms.newMachine(it) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}
@@ -68,9 +69,9 @@ class EmulatorTest {
 
     @Test
     fun aQuickTapStillReachesTheC64() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         val emulator = Emulator(
-            createMachine = roms::newMachine,
+            createMachine = { roms.newMachine(it) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}
@@ -94,9 +95,53 @@ class EmulatorTest {
     }
 
     @Test
+    fun aFailingCommandPausesTheMachineAndLaterOnesStillRun() {
+        val roms = testRoms()
+        val reported = CompletableFuture<Throwable>()
+        val emulator = Emulator(
+            createMachine = { roms.newMachine(it) },
+            soundEnabled = false,
+            listener = object : Emulator.Listener {
+                override fun frameReady(frameCount: Long) {}
+                override fun stopped(error: Throwable) { reported.complete(error) }
+            },
+        )
+        emulator.start()
+        try {
+            emulator.post { throw IllegalStateException("no such thing") }
+            assertEquals("no such thing", reported.get(5, TimeUnit.SECONDS).message)
+            assertTrue(emulator.paused)
+            val later = CompletableFuture<Boolean>()
+            emulator.post { later.complete(true) }
+            assertTrue(later.get(5, TimeUnit.SECONDS))
+        } finally {
+            emulator.stop()
+        }
+    }
+
+    @Test
+    fun fastLoadingHurriesOnlyWhileTheTapeHasSomethingToDo() {
+        val datasette = Datasette()
+        assertFalse(Emulator.tapeMoving(datasette), "no tape")
+        val tape = Tape.blank().apply { repeat(100) { writePulse(400) } }
+        tape.rewind()
+        datasette.tape = tape
+        datasette.playDown = true
+        assertFalse(Emulator.tapeMoving(datasette), "the motor is off")
+        datasette.tick(motor = true, write = false)
+        assertTrue(Emulator.tapeMoving(datasette))
+        repeat(100_000) { datasette.tick(motor = true, write = false) }
+        assertTrue(tape.atEnd)
+        assertFalse(Emulator.tapeMoving(datasette), "past the end")
+        datasette.recordDown = true
+        datasette.tick(motor = true, write = false)
+        assertTrue(Emulator.tapeMoving(datasette), "recording")
+    }
+
+    @Test
     fun runFrameRunsOneWholeFrame() {
         for (standard in VideoStandard.entries) {
-            val machine: C64Machine = testRoms()?.newMachine(standard) ?: return
+            val machine = testRoms().newMachine(standard)
             Emulator.runFrame(machine)
             val elapsed = Emulator.runFrame(machine)
             // An instruction can overrun the frame by a few cycles; the next one is that much shorter.
@@ -107,9 +152,9 @@ class EmulatorTest {
 
     @Test
     fun powerCyclesIntoAnNtscMachineAndBack() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         val emulator = Emulator(
-            createMachine = roms::newMachine,
+            createMachine = { roms.newMachine(it) },
             soundEnabled = false,
             listener = object : Emulator.Listener {
                 override fun frameReady(frameCount: Long) {}

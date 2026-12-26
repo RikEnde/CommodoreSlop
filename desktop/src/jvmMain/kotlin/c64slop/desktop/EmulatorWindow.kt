@@ -3,18 +3,36 @@
 
 package c64slop.desktop
 
+import c64slop.c64.C64Labels
+import c64slop.c64.C64Snapshot
 import c64slop.c64.Disk
 import c64slop.c64.Joystick
 import c64slop.c64.KeyboardMatrix.Key
 import c64slop.c64.Tape
-import c64slop.c64.C64Labels
 import c64slop.c64.VideoStandard
 import c64slop.dap.DapServer
 import c64slop.debugger.DebuggerWindow
+import c64slop.host.BOOT_FRAMES
+import c64slop.host.EditorHost
+import c64slop.host.Emulator
+import c64slop.host.Floppy
+import c64slop.host.Options
+import c64slop.host.ProgramFile
+import c64slop.host.Roms
+import c64slop.host.StateFile
+import c64slop.host.TapeFile
+import c64slop.host.defaultDiskDirectory
+import c64slop.host.defaultProgramDirectory
+import c64slop.host.defaultStateDirectory
+import c64slop.host.defaultTapeDirectory
+import c64slop.host.isBundled
+import c64slop.host.saveDirectory
 import java.awt.BorderLayout
+import java.awt.Desktop
 import java.awt.FileDialog
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
+import java.awt.desktop.QuitStrategy
 import java.awt.event.ActionEvent
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
@@ -40,11 +58,11 @@ import javax.swing.WindowConstants
 import kotlin.system.exitProcess
 
 /** The emulator window: the picture, the keyboard and the menus. Adapted from Beebslop's `EmulatorWindow`. */
-class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listener {
+class EmulatorWindow(private val roms: Roms, private val options: Options) : Emulator.Listener {
     /** The datasette's keys, as the Tape menu last set them. */
     private enum class TapeKeys { STOP, PLAY, RECORD }
 
-    private val emulator = Emulator(roms::newMachine, options.standard, options.sound, this)
+    private val emulator = Emulator({ roms.newMachine(it) }, options.standard, options.sound, this)
     private val frame = JFrame()
     private val screen = ScreenPanel(emulator)
     private val isMac = System.getProperty("os.name").startsWith("Mac")
@@ -64,6 +82,14 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
     private var diskName: String? = null
     private val writeProtectItem = JCheckBoxMenuItem("Write Protect")
     @Volatile private var diskMotor = false
+    private val standardItems = mutableMapOf<VideoStandard, JRadioButtonMenuItem>()
+    private val diskMenu = JMenu("Disk")
+
+    /** Save the machine on quitting, to carry on from next time; off after Delete Resume State. */
+    private var saveOnQuit = true
+
+    /** Where Save State As and Load State last looked. */
+    private var stateDirectory: File? = null
     private val debuggerWindow by lazy {
         DebuggerWindow(emulator.debugTarget, "C64slop Debugger", C64Labels::forAddress, AppIcon::install)
     }
@@ -73,9 +99,14 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         frame.addWindowListener(object : WindowAdapter() {
             override fun windowClosed(e: WindowEvent) {
                 emulator.stop()
+                saveResumeState()
                 exitProcess(0)
             }
         })
+        // Quitting from the menu bar or the Dock closes the window, so the disk and the state are saved.
+        if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_QUIT_STRATEGY)) {
+            Desktop.getDesktop().setQuitStrategy(QuitStrategy.CLOSE_ALL_WINDOWS)
+        }
         AppIcon.install(frame)
         frame.jMenuBar = createMenuBar()
         frame.contentPane.add(screen, BorderLayout.CENTER)
@@ -92,6 +123,8 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         frame.isVisible = true
         screen.requestFocusInWindow()
         for (address in options.breakpoints) emulator.setBreakpoint(address, true)
+        options.state?.let { loadState(it) }
+        if (options.resumes) resumeFrom(StateFile.resumeFile())
         options.tape?.let { insertTape(it) }
         options.disk?.let { insertDisk(it) }
         options.program?.let { loadProgram(it, delayFrames = BOOT_FRAMES) }
@@ -323,7 +356,12 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             add(item("Power Cycle", null) {
                 resume()
                 emulator.powerCycle()
+                updateDiskMenu(hasDrive = roms.dos != null)
             })
+            addSeparator()
+            add(item("Save State As...", null) { saveStateAs() })
+            add(item("Load State...", null) { chooseState() })
+            add(item("Delete Resume State...", null) { deleteResumeState() })
             addSeparator()
             val standards = ButtonGroup()
             for ((standard, title) in listOf(
@@ -334,6 +372,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
                 choice.toolTipText = "Switches to a ${standard.name} C64 by power cycling: what is in memory is lost"
                 choice.addActionListener { setStandard(standard) }
                 standards.add(choice)
+                standardItems[standard] = choice
                 add(choice)
             }
             addSeparator()
@@ -441,7 +480,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         add(item("Insert Tape...", shortcut(KeyEvent.VK_O)) { chooseTape() })
         add(item("New Blank Tape", null) {
             emulator.insertTape(Tape.blank())
-            tapeName = "blank tape"
+            tapeName = BLANK_TAPE
             updateTitle()
         })
         add(item("Save Tape As...", shortcut(KeyEvent.VK_S)) { saveTape() })
@@ -471,15 +510,12 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
     }
 
     /** The 1541, device 8. */
-    private fun createDiskMenu() = JMenu("Disk").apply {
-        if (!emulator.hasDrive) {
-            isEnabled = false
-            toolTipText = "No disk drive: put dos1541.rom in the ROM directory"
-        }
+    private fun createDiskMenu() = diskMenu.apply {
+        updateDiskMenu(hasDrive = roms.dos != null)
         add(item("Insert Disk...", shortcut(KeyEvent.VK_D)) { chooseDisk() })
         add(item("New Blank Disk", null) {
             emulator.insertDisk(Disk.blank(), null)
-            diskName = "blank disk"
+            diskName = BLANK_DISK
             writeProtectItem.isSelected = false
             updateTitle()
         })
@@ -495,6 +531,16 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             writeProtectItem.isSelected = false
             updateTitle()
         })
+    }
+
+    /** The menu works only on a machine with a 1541; one from a save state may have none. */
+    private fun updateDiskMenu(hasDrive: Boolean) {
+        diskMenu.isEnabled = hasDrive
+        diskMenu.toolTipText = when {
+            hasDrive -> null
+            roms.dos == null -> "No disk drive: put dos1541.rom in the ROM directory"
+            else -> "This save state has no disk drive. Machine > Power Cycle brings it back"
+        }
     }
 
     private fun setTapeKeys(keys: TapeKeys) {
@@ -519,6 +565,7 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
         if (standard == emulator.standard) return
         resume()
         emulator.powerCycle(standard)
+        updateDiskMenu(hasDrive = roms.dos != null)
         screen.standard = standard
         frame.pack()
         updateTitle()
@@ -544,6 +591,145 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             (diskName?.let { "  [8: $it]" } ?: "") +
             (if (diskMotor) "  [DISK]" else "") +
             (if (emulator.paused) "  (paused)" else "")
+    }
+
+    // ---------------------------------------------------------------- save states
+
+    /** The names of the media and the datasette's keys, so a restored state shows them as they were. */
+    private fun stateNotes(): Map<String, String> = buildMap {
+        tapeName?.let { put(TAPE_NOTE, it) }
+        put(TAPE_KEYS_NOTE, tapeKeys.name)
+        diskName?.let { put(DISK_NOTE, it) }
+    }
+
+    /** On quitting: saves the machine to carry on from next time. Its disk stays in its file. */
+    private fun saveResumeState() {
+        if (!saveOnQuit) return
+        val file = StateFile.resumeFile()
+        try {
+            StateFile.save(emulator.snapshotAfterStop(stateNotes(), embedDisk = false), file)
+        } catch (e: Exception) {
+            System.err.println("Couldn't save the state to resume from in ${file.path}: ${e.message ?: e}")
+        }
+    }
+
+    /**
+     * At start: carries on from [file], if there is one and it fits the
+     * options. A state that can't be read is left, to be replaced on quitting.
+     */
+    private fun resumeFrom(file: File) {
+        if (!file.isFile) return
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            System.err.println("Starting afresh: couldn't resume from ${file.path}: ${e.message ?: e}")
+            return
+        }
+        // --ntsc asks for an NTSC machine; without it, the state's own standard is as good.
+        if (options.standard == VideoStandard.NTSC && snapshot.standard != VideoStandard.NTSC) return
+        if (!options.drive && snapshot.drive) return
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    private fun saveStateAs() {
+        val dialog = FileDialog(frame, "Save State As", FileDialog.SAVE)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        val media = diskName?.takeIf { it != BLANK_DISK } ?: tapeName?.takeIf { it != BLANK_TAPE }
+        dialog.file = (media?.substringBeforeLast('.') ?: "c64slop") + ".${StateFile.EXTENSION}"
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        val file = File(dialog.directory, if (name.contains('.')) name else "$name.${StateFile.EXTENSION}")
+        // A named state keeps a copy of its disk, so it can be loaded however the disk's file changes.
+        emulator.snapshot(stateNotes(), embedDisk = true) { snapshot ->
+            SwingUtilities.invokeLater {
+                try {
+                    StateFile.save(snapshot, file)
+                } catch (e: IOException) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't save ${file.name}:\n${e.message ?: e}", "Save State As", JOptionPane.ERROR_MESSAGE)
+                }
+            }
+        }
+    }
+
+    private fun chooseState() {
+        val dialog = FileDialog(frame, "Load State", FileDialog.LOAD)
+        dialog.directory = (stateDirectory ?: defaultStateDirectory()).path
+        dialog.isVisible = true
+        val name = dialog.file
+        screen.requestFocusInWindow()
+        if (name == null) return
+        stateDirectory = File(dialog.directory)
+        loadState(File(dialog.directory, name))
+    }
+
+    private fun loadState(file: File) {
+        val snapshot = try {
+            StateFile.load(file)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Couldn't load ${file.name}:\n${e.message ?: e}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        restoreSnapshot(snapshot, file.name)
+    }
+
+    /** Swaps the running machine and its media for [snapshot]'s, from the file called [name]. */
+    private fun restoreSnapshot(snapshot: C64Snapshot, name: String) {
+        try {
+            roms.check(snapshot.drive)
+        } catch (e: IOException) {
+            JOptionPane.showMessageDialog(frame, "Can't carry on from $name:\n${e.message}", "Load State", JOptionPane.ERROR_MESSAGE)
+            return
+        }
+        val hasDisk = snapshot.disk != null || Emulator.DISK_FILE_NOTE in snapshot.notes
+        val writeProtected = snapshot.disk?.writeProtected
+        emulator.restore(snapshot, { roms.newMachine(snapshot.standard, snapshot.drive) }) { missing, error ->
+            SwingUtilities.invokeLater {
+                if (error != null) {
+                    JOptionPane.showMessageDialog(frame, "Couldn't carry on from $name:\n${error.message ?: error}", "Load State", JOptionPane.ERROR_MESSAGE)
+                    return@invokeLater
+                }
+                val notes = snapshot.notes
+                standardItems[snapshot.standard]?.isSelected = true
+                screen.standard = snapshot.standard
+                frame.pack()
+                tapeName = if (snapshot.tape != null) notes[TAPE_NOTE] ?: "tape" else null
+                tapeKeys = TapeKeys.entries.find { it.name == notes[TAPE_KEYS_NOTE] } ?: TapeKeys.STOP
+                val inDrive = hasDisk && missing.isEmpty()
+                diskName = if (inDrive) notes[DISK_NOTE] ?: "disk" else null
+                writeProtectItem.isSelected = inDrive && (writeProtected ?: (notes[Emulator.DISK_PROTECTED_NOTE] == "true"))
+                updateDiskMenu(snapshot.drive)
+                resume()
+                if (missing.isNotEmpty()) {
+                    JOptionPane.showMessageDialog(
+                        frame,
+                        "This disk couldn't be read, so the drive is empty:\n" + missing.joinToString("\n"),
+                        "Load State",
+                        JOptionPane.WARNING_MESSAGE,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun deleteResumeState() {
+        val answer = JOptionPane.showConfirmDialog(
+            frame,
+            "C64slop saves the machine when you quit, and carries on from there next time.\n" +
+                "Delete that saved state? Nothing will be saved when you quit this time,\n" +
+                "so C64slop starts afresh next time. States saved with Save State As stay.",
+            "Delete Resume State",
+            JOptionPane.OK_CANCEL_OPTION,
+        )
+        screen.requestFocusInWindow()
+        if (answer != JOptionPane.OK_OPTION) return
+        saveOnQuit = false
+        val file = StateFile.resumeFile()
+        if (file.exists() && !file.delete()) {
+            JOptionPane.showMessageDialog(frame, "Couldn't delete ${file.path}.", "Delete Resume State", JOptionPane.ERROR_MESSAGE)
+        }
     }
 
     private fun chooseTape() {
@@ -742,9 +928,22 @@ class EmulatorWindow(roms: Roms, private val options: Options) : Emulator.Listen
             and LOAD "NAME",8 (or LOAD "*",8 for the first file) and RUN.
             Changes are saved back to the image file; [DISK] shows the drive is running.
             Insert Disk also takes a BASIC (.bas) or assembler (.asm) source, built onto a new disk.
+
+            Quitting saves the machine, and C64slop carries on from there next time.
+            Machine > Save State As keeps a state of your own.
             """.trimIndent(),
             "Keyboard",
             JOptionPane.PLAIN_MESSAGE,
         )
+    }
+
+    private companion object {
+        const val BLANK_TAPE = "blank tape"
+        const val BLANK_DISK = "blank disk"
+
+        /** The window's notes in a save state. */
+        const val TAPE_NOTE = "tape.name"
+        const val TAPE_KEYS_NOTE = "tape.keys"
+        const val DISK_NOTE = "disk.name"
     }
 }

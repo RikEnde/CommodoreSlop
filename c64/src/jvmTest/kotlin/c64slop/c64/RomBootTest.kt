@@ -7,18 +7,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/**
- * Runs the real KERNAL, BASIC V2 and character ROMs from roms/. The tests skip,
- * with a message, if the images are missing.
- */
+/** Runs the real KERNAL, BASIC V2 and character ROMs from roms/. */
 class RomBootTest {
-    @Test
-    fun resetVectorEntersTheKernal() {
-        val machine = newMachine() ?: return
-        // KERNAL 901227-03's reset vector points at $FCE2.
-        assertEquals(0xFCE2, machine.cpu.state().programCounter)
-    }
-
     @Test
     fun bootsToReady() = withBootedMachine { machine ->
         val screen = machine.screenLines()

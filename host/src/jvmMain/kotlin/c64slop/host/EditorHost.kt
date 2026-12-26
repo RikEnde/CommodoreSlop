@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import c64slop.c64.C64Labels
 import c64slop.c64.Disk

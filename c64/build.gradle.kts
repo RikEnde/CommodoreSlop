@@ -22,7 +22,7 @@ kotlin {
 // ROMs and tapes remain local inputs, never resources packaged into the library.
 tasks.withType<Test>().configureEach {
     systemProperty("c64slop.romDirectory", rootProject.file("roms").absolutePath)
-    inputs.files(rootProject.file("roms/kernal.rom"), rootProject.file("roms/basic.rom"), rootProject.file("roms/chargen.rom"))
+    inputs.files(listOf("kernal.rom", "basic.rom", "chargen.rom", "dos1541.rom").map { rootProject.file("roms/$it") })
         .withPropertyName("c64Roms")
     testLogging { events("passed", "skipped", "failed") }
 }

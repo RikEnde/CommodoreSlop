@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /** What is wired to a CIA's ports. Values are 8-bit; undriven inputs read 1. */
 interface CiaPorts {
     /** Levels on the port A pins, given what the CIA drives (outputs, with inputs high). */
@@ -108,6 +111,44 @@ class Cia6526(private val ports: CiaPorts = object : CiaPorts {}) : IoDevice {
 
     init {
         reset()
+    }
+
+    /** Registers, timers and the clock; what the ports drive is the machine's. */
+    internal fun save(out: StateWriter) {
+        for (value in intArrayOf(pra, prb, ddra, ddrb, cra, crb, icr, icrMask, sdr, shiftCount, todPrescaler)) out.int(value)
+        timerA.save(out)
+        timerB.save(out)
+        for (value in booleanArrayOf(pb6, pb7, pb6Pulse, pb7Pulse, flag, todLatched, todStopped)) out.boolean(value)
+        out.ints(tod)
+        out.ints(alarm)
+        out.ints(todLatch)
+    }
+
+    /** Puts back what [save] wrote, without telling the ports. */
+    internal fun restore(input: StateReader) {
+        pra = input.int(0..0xFF)
+        prb = input.int(0..0xFF)
+        ddra = input.int(0..0xFF)
+        ddrb = input.int(0..0xFF)
+        cra = input.int(0..0xFF)
+        crb = input.int(0..0xFF)
+        icr = input.int(0..0x1F)
+        icrMask = input.int(0..0x1F)
+        sdr = input.int(0..0xFF)
+        shiftCount = input.int(0..16)
+        todPrescaler = input.int(0..5)
+        timerA.restore(input)
+        timerB.restore(input)
+        pb6 = input.boolean()
+        pb7 = input.boolean()
+        pb6Pulse = input.boolean()
+        pb7Pulse = input.boolean()
+        flag = input.boolean()
+        todLatched = input.boolean()
+        todStopped = input.boolean()
+        input.intsInto(tod, 0..0xFF)
+        input.intsInto(alarm, 0..0xFF)
+        input.intsInto(todLatch, 0..0xFF)
     }
 
     /** One φ2 cycle. */
@@ -289,6 +330,18 @@ class Cia6526(private val ports: CiaPorts = object : CiaPorts {}) : IoDevice {
         fun load() {
             counter = latch
             hold = true
+        }
+
+        fun save(out: StateWriter) {
+            out.int(counter)
+            out.int(latch)
+            out.boolean(hold)
+        }
+
+        fun restore(input: StateReader) {
+            counter = input.int(0..0xFFFF)
+            latch = input.int(0..0xFFFF)
+            hold = input.boolean()
         }
 
         /** Count once; true on an underflow, which reloads the counter. */

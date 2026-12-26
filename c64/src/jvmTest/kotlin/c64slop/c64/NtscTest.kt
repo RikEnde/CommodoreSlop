@@ -3,20 +3,19 @@
 
 package c64slop.c64
 
-import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
  * An NTSC machine, with the real ROMs: the 6567R8's timing, the faster clock
- * and the 60 Hz mains. The tests skip, with a message, if the ROMs are missing.
+ * and the 60 Hz mains.
  */
 class NtscTest {
     private val palette = VicII.PALETTE
 
     private fun withBootedNtsc(block: (C64Machine) -> Unit) {
-        val machine = newMachine(standard = VideoStandard.NTSC) ?: return
+        val machine = newMachine(standard = VideoStandard.NTSC)
         machine.runForSeconds(3.0)
         block(machine)
     }
@@ -86,7 +85,6 @@ class NtscTest {
                 "POKE 53287,7:POKE 53288,5:POKE 53269,3\n",
         )
         machine.frames(2)
-        machine.savePicture(File("build/test-frames/ntsc-sprites.png"))
         assertEquals(palette[7], machine.pixel(124, 51), "sprite 0's top left at the display window's")
         assertEquals(palette[7], machine.pixel(124 + 23, 51 + 20), "24 by 21 pixels")
         assertTrue(machine.pixel(124 + 24, 51 + 10) != palette[7], "and no wider")

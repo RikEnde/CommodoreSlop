@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /**
  * The 6510's built-in I/O port: its data direction register at `$00` and its
  * data register at `$01`. The CPU core is a plain 6502, so the port lives here,
@@ -34,6 +37,18 @@ class ProcessorPort {
     fun reset() {
         direction = 0
         data = 0
+    }
+
+    internal fun save(out: StateWriter) {
+        out.int(direction)
+        out.int(data)
+        out.boolean(senseDown)
+    }
+
+    internal fun restore(input: StateReader) {
+        direction = input.int(0..0xFF)
+        data = input.int(0..0xFF)
+        senseDown = input.boolean()
     }
 
     fun read(address: Int): Int = if (address and 1 == 0) direction else levels()

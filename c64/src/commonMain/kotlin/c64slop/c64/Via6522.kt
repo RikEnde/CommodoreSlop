@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /** What is wired to a VIA's ports. Values are 8-bit; undriven inputs read 1. */
 interface ViaPorts {
     /** Levels on the port A pins, given what the VIA drives (outputs, with inputs high). */
@@ -85,6 +88,50 @@ class Via6522(private val ports: ViaPorts = object : ViaPorts {}) : IoDevice {
         ca2PulseEnds = false; cb2PulseEnds = false
         outputA()
         outputB()
+    }
+
+    /** Registers, timers and the control lines; what the ports drive is the drive's. */
+    internal fun save(out: StateWriter) {
+        for (value in intArrayOf(
+            ora, orb, ddra, ddrb, acr, pcr, ifr, ier, timer1, timer1Latch, timer2, timer2LatchLow, shiftRegister, latchA, latchB,
+        )) out.int(value)
+        for (flag in booleanArrayOf(
+            timer1Hold, timer1Reload, timer2Hold, timer1Armed, timer2Armed, pb7,
+            ca1, ca2, cb1, cb2, ca2Out, cb2Out, ca2PulseEnds, cb2PulseEnds,
+        )) out.boolean(flag)
+    }
+
+    /** Puts back what [save] wrote, without telling the ports. */
+    internal fun restore(input: StateReader) {
+        ora = input.int(0..0xFF)
+        orb = input.int(0..0xFF)
+        ddra = input.int(0..0xFF)
+        ddrb = input.int(0..0xFF)
+        acr = input.int(0..0xFF)
+        pcr = input.int(0..0xFF)
+        ifr = input.int(0..0x7F)
+        ier = input.int(0..0x7F)
+        timer1 = input.int(0..0xFFFF)
+        timer1Latch = input.int(0..0xFFFF)
+        timer2 = input.int(0..0xFFFF)
+        timer2LatchLow = input.int(0..0xFF)
+        shiftRegister = input.int(0..0xFF)
+        latchA = input.int(0..0xFF)
+        latchB = input.int(0..0xFF)
+        timer1Hold = input.boolean()
+        timer1Reload = input.boolean()
+        timer2Hold = input.boolean()
+        timer1Armed = input.boolean()
+        timer2Armed = input.boolean()
+        pb7 = input.boolean()
+        ca1 = input.boolean()
+        ca2 = input.boolean()
+        cb1 = input.boolean()
+        cb2 = input.boolean()
+        ca2Out = input.boolean()
+        cb2Out = input.boolean()
+        ca2PulseEnds = input.boolean()
+        cb2PulseEnds = input.boolean()
     }
 
     /** One cycle of the 1 MHz clock. */

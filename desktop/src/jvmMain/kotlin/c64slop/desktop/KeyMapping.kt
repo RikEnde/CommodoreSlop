@@ -7,6 +7,7 @@ package c64slop.desktop
 import c64slop.c64.Joystick
 import c64slop.c64.KeyboardMatrix.Key
 import c64slop.c64.KeyboardText
+import c64slop.host.NaturalStroke
 import java.awt.event.KeyEvent
 
 /**
@@ -20,7 +21,7 @@ import java.awt.event.KeyEvent
  * F4, F6 and F8 are SHIFT with F1, F3, F5 and F7.
  *
  * The Natural layout types the character the host produced, through
- * [naturalStroke] and [NaturalKeyboard].
+ * [naturalStroke] and the host module's `NaturalKeyboard`.
  */
 object KeyMapping {
     private val physical: Map<Int, List<Key>> = buildMap {
@@ -60,12 +61,6 @@ object KeyMapping {
     /** The host's Caps Lock latches like SHIFT LOCK. */
     fun isShiftLock(keyCode: Int): Boolean = keyCode == KeyEvent.VK_CAPS_LOCK
 
-    /**
-     * A key press in the Natural layout. A null [shift] follows what the host
-     * is holding; true or false overrides it while the key is down.
-     */
-    data class NaturalStroke(val key: Key, val shift: Boolean? = null, val control: Boolean? = null)
-
     /** The C64 modifier a host key stands for, in the Natural layout. */
     fun naturalModifier(keyCode: Int, location: Int = KeyEvent.KEY_LOCATION_STANDARD): Key? = when (keyCode) {
         KeyEvent.VK_SHIFT -> if (location == KeyEvent.KEY_LOCATION_RIGHT) Key.RIGHT_SHIFT else Key.LEFT_SHIFT
@@ -88,19 +83,14 @@ object KeyMapping {
             // Host Left and Up, and F2-F8, are SHIFT with a C64 key.
             return keys.lastOrNull()?.let { NaturalStroke(it, if (keys.size > 1) true else null) }
         }
-        deadKeys[keyCode]?.let { return symbolStroke(it, alt) }
+        deadKeys[keyCode]?.let { return NaturalStroke.forCharacter(it, composed = alt) }
         // CTRL combines with the key itself, whatever character the host makes.
         if (control && !alt) return byPosition(keyCode)?.let { NaturalStroke(it) }
         if (char in 'a'..'z' || char in 'A'..'Z') return NaturalStroke(KeyboardText.letter(char))
-        symbolStroke(char, alt)?.let { return it }
+        NaturalStroke.forCharacter(char, composed = alt)?.let { return it }
         // An accented letter is what follows a dead key: type its letter.
         if (keyCode in KeyEvent.VK_A..KeyEvent.VK_Z) return byPosition(keyCode)?.let { NaturalStroke(it) }
         return null
-    }
-
-    private fun symbolStroke(char: Char, alt: Boolean): NaturalStroke? {
-        val stroke = KeyboardText.forCharacter(char) ?: return null
-        return NaturalStroke(stroke.key, stroke.shift, if (alt) false else null)
     }
 
     /** Letters and digits by position; symbols differ between the keyboards. */

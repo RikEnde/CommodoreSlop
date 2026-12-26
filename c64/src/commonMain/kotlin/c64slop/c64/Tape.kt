@@ -3,6 +3,9 @@
 
 package c64slop.c64
 
+import c64slop.cpu.StateReader
+import c64slop.cpu.StateWriter
+
 /**
  * A cassette, as the datasette's read head sees it: a list of pulses, each the
  * time in φ2 cycles from one falling edge of the signal to the next. The
@@ -40,6 +43,12 @@ class Tape private constructor(private var pulses: IntArray, size: Int) {
     }
 
     fun rewind() { position = 0 }
+
+    /** Writes the tape as it is now, recordings and position included, for [restoreState]. */
+    fun saveState(out: StateWriter) {
+        out.ints(pulses.copyOf(length))
+        out.int(position)
+    }
 
     /** The next pulse's length in cycles, or null past the end. */
     fun nextPulse(): Int? = if (atEnd) null else pulses[position++]
@@ -83,6 +92,15 @@ class Tape private constructor(private var pulses: IntArray, size: Int) {
 
         /** An empty tape, for recording. */
         fun blank(): Tape = Tape(IntArray(1 shl 16), 0)
+
+        /** The tape [saveState] wrote. */
+        fun restoreState(input: StateReader): Tape {
+            val pulses = input.ints()
+            require(pulses.all { it > 0 }) { "The save state is damaged" }
+            return Tape(pulses.copyOf(maxOf(pulses.size, 1 shl 16)), pulses.size).also {
+                it.position = input.int(0..pulses.size)
+            }
+        }
 
         /** @throws IllegalArgumentException if [image] is not a well-formed TAP file. */
         fun parse(image: ByteArray): Tape {
@@ -154,6 +172,26 @@ class Datasette {
     private var sinceEdge = -1
 
     val recording: Boolean get() = motorRunning && recordDown
+
+    /** The keys, and the pulse under the head; the [tape] is saved apart. */
+    internal fun save(out: StateWriter) {
+        for (value in booleanArrayOf(playDown, recordDown, readLine, motorRunning, lastWrite)) out.boolean(value)
+        out.int(countdown)
+        out.int(pulseLength)
+        out.int(sinceEdge)
+    }
+
+    /** Puts back what [save] wrote. The [tape] must be in already: putting one in starts a new pulse. */
+    internal fun restore(input: StateReader) {
+        playDown = input.boolean()
+        recordDown = input.boolean()
+        readLine = input.boolean()
+        motorRunning = input.boolean()
+        lastWrite = input.boolean()
+        countdown = input.int(0..Int.MAX_VALUE)
+        pulseLength = input.int(0..Int.MAX_VALUE)
+        sinceEdge = input.int(-1..Int.MAX_VALUE)
+    }
 
     /** One φ2 cycle, with the processor port's motor and write lines. */
     fun tick(motor: Boolean, write: Boolean) {

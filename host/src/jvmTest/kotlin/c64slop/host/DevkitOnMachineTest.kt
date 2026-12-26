@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 The C64slop contributors
 // SPDX-License-Identifier: BSD-3-Clause
 
-package c64slop.desktop
+package c64slop.host
 
 import c64slop.devkit.Assembler
 import c64slop.devkit.BasicTokeniser
@@ -27,7 +27,7 @@ class DevkitOnMachineTest {
 
     @Test
     fun tokenisesExactlyAsBasicDoesWhenTheLinesAreTyped() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         // Lines that exercise the tokeniser's rules; BASIC stores them as typed.
         // Each stays under 80 characters, the longest line the screen editor takes.
         val program = listOf(
@@ -57,7 +57,7 @@ class DevkitOnMachineTest {
 
     @Test
     fun runsABasicProgramBuiltFromSource() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         val file = source("bas", "A = 6 * 7\nPOKE 251, A\nGOSUB 100\nEND\n100 POKE 252, ASC(\"Z\")\nRETURN\n")
         val machine = runHeadless(roms, Options(screenshotFrames = 700, run = file)).machine
         assertEquals(42, machine.bus.peek(0xFB))
@@ -66,7 +66,7 @@ class DevkitOnMachineTest {
 
     @Test
     fun runsMachineCodeBuiltFromSource() {
-        val roms = testRoms() ?: return
+        val roms = testRoms()
         val text = """
             chrout = ${'$'}FFD2
             * = ${'$'}C000
@@ -93,12 +93,11 @@ class DevkitOnMachineTest {
     }
 
     @Test
-    fun loadsTheProgramsThatComeWithIt() {
-        for (name in listOf("hello.bas", "greeting.asm")) {
-            val floppy = Floppy.open(File("../programs/$name"))
-            assertEquals(if (name.endsWith(".bas")) "LOAD\"HELLO\",8\nRUN" else "LOAD\"GREETING\",8,1\nSYS49152", floppy.runCommand)
-            assertEquals(true, floppy.built)
-        }
+    fun runsMachineCodeFromABinary() {
+        val roms = testRoms()
+        val file = source("bin", "").apply { writeBytes(Assembler.assemble("* = \$C000\nLDA #42\nSTA \$FB\nRTS\n").code) }
+        val machine = runHeadless(roms, Options(screenshotFrames = 800, run = File("${file.path}@C000"))).machine
+        assertEquals(42, machine.bus.peek(0xFB))
     }
 
     @Test

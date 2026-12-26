@@ -5,6 +5,7 @@ package c64slop.desktop
 
 import c64slop.c64.VicII
 import c64slop.c64.VideoStandard
+import c64slop.host.Emulator
 import java.awt.Color
 import java.awt.Dimension
 import java.awt.Graphics

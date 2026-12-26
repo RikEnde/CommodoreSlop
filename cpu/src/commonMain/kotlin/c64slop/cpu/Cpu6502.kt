@@ -18,8 +18,6 @@ import c64slop.cpu.Operation.*
  * hijacking are not implemented. See README for the interrupt sampling contract.
  *
  * All 256 opcodes execute, including the undocumented ones, as on the real chip.
- * Set [rejectUndocumentedOpcodes] to throw [UndocumentedOpcodeException] instead,
- * which is useful for catching a program (or emulator) that ran into data.
  */
 class Cpu6502(private val bus: MemoryBus) {
     var accumulator: Int = 0
@@ -38,9 +36,6 @@ class Cpu6502(private val bus: MemoryBus) {
     /** CPU bus cycles since construction; excludes machine-inserted wait states. */
     var totalCycles: Long = 0
         private set
-
-    /** Strict mode: throw after fetching an undocumented opcode instead of running it. */
-    var rejectUndocumentedOpcodes: Boolean = false
 
     /**
      * True after a JAM opcode. A halted CPU ignores IRQ and NMI; each [step]
@@ -93,6 +88,38 @@ class Cpu6502(private val bus: MemoryBus) {
         halted = false
     }
 
+    /** Writes everything [restoreState] needs to carry on exactly where this CPU is. */
+    fun saveState(out: StateWriter) {
+        out.int(accumulator)
+        out.int(x)
+        out.int(y)
+        out.int(stackPointer)
+        out.int(programCounter)
+        out.int(status)
+        out.long(totalCycles)
+        out.boolean(halted)
+        out.int(lastStep.ordinal)
+        out.boolean(irqAsserted)
+        out.boolean(nmiPending)
+        out.boolean(irqMasked)
+    }
+
+    /** Puts back what [saveState] wrote, interrupt pipeline included. */
+    fun restoreState(input: StateReader) {
+        accumulator = input.int(0..0xFF)
+        x = input.int(0..0xFF)
+        y = input.int(0..0xFF)
+        stackPointer = input.int(0..0xFF)
+        programCounter = input.int(0..0xFFFF)
+        status = input.int(0..0xFF)
+        totalCycles = input.long()
+        halted = input.boolean()
+        lastStep = StepKind.entries[input.int(StepKind.entries.indices)]
+        irqAsserted = input.boolean()
+        nmiPending = input.boolean()
+        irqMasked = input.boolean()
+    }
+
     /**
      * Seven-cycle reset sequence. Stack reads replace the interrupt's writes.
      * A/X/Y and D survive a warm reset, as on the NMOS chip. Power-on register
@@ -128,12 +155,7 @@ class Cpu6502(private val bus: MemoryBus) {
             interrupt(0xFFFE)
         } else {
             lastStep = StepKind.INSTRUCTION
-            val instructionAddress = programCounter
-            val opcode = fetchByte()
-            val instruction = InstructionSet.instructions[opcode]!!
-            if (!instruction.documented && rejectUndocumentedOpcodes) {
-                throw UndocumentedOpcodeException(opcode, instructionAddress)
-            }
+            val instruction = InstructionSet.instructions[fetchByte()]!!
             val previousInterruptDisable = flag(StatusFlag.INTERRUPT_DISABLE)
             execute(instruction)
 
